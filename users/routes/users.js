@@ -6,6 +6,8 @@ const fs = require("fs");
 const https = require("https");
 
 const auth = require("../auth/auth");
+const { requireInternalToken } = require("../auth/internal");
+const SilenceQuota = require("../models/silenceQuota");
 const User = require("../controllers/user");   
 
 // lê as chaves/certificados locais (estes ficheiros EXISTEM no api-gateway-ms)
@@ -26,6 +28,48 @@ const usersURL = "https://users:10001/";
 const projects_ms = "https://projects:10002/projects/";
 
 const max_free_daily_op = process.env.FREE_DAILY_OP || 5;
+
+router.put("/internal/silence-quota/:user/:day/:request", requireInternalToken, async (req, res, next) => {
+  const { user, day, request } = req.params;
+  const { action } = req.body;
+  if (!/^[0-9a-f]{24}$/i.test(user) || !/^\d{4}-\d{2}-\d{2}$/.test(day)
+      || !/^silence-analysis-[0-9a-f-]{36}$/.test(request)
+      || !["reserve", "complete", "release"].includes(action)) return res.sendStatus(422);
+  const key = `${user}:${day}`;
+  try {
+    if (action === "release") {
+      await SilenceQuota.updateOne({ _id: key }, { $pull: { requests: { id: request, completed: false } } });
+      return res.sendStatus(204);
+    }
+    if (action === "complete") {
+      await SilenceQuota.updateOne(
+        { _id: key, "requests.id": request }, { $set: { "requests.$.completed": true } },
+      );
+      return res.sendStatus(204);
+    }
+    const now = new Date();
+    if (day !== now.toISOString().slice(0, 10)) return res.sendStatus(409);
+    try {
+      await SilenceQuota.updateOne({ _id: key }, { $setOnInsert: { requests: [] } }, { upsert: true });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+    }
+    const update = await SilenceQuota.updateOne({
+      _id: key,
+      "requests.id": { $ne: request },
+      $expr: { $lt: [{ $size: { $filter: {
+        input: "$requests", as: "entry",
+        cond: { $or: ["$$entry.completed", { $gt: ["$$entry.expiresAt", now] }] },
+      } } }, 15] },
+    }, { $push: { requests: { id: request, completed: false, expiresAt: new Date(+now + 15 * 60 * 1000) } } });
+    if (update.modifiedCount || await SilenceQuota.exists({ _id: key, "requests.id": request })) {
+      return res.sendStatus(204);
+    }
+    return res.sendStatus(403);
+  } catch (error) {
+    return next(error);
+  }
+});
 
 function get_cur_date() {
   const date = new Date();
@@ -189,11 +233,6 @@ router.post("/", function (req, res, next) {
   } else {
     user.password = req.body.password;
   }
-
-  console.log("---- USERS-MS: REGISTER REQUEST ----");
-  console.log("BODY:", req.body);
-  console.log("USER OBJECT BEFORE SAVE:", user);
-  console.log("User object to persist:", user);
 
   User.create(user)
     .then((createdUser) => {

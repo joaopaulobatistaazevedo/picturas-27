@@ -15,14 +15,14 @@ const ALLOWED_VIDEO_CODECS = ["h264", "hevc", "vp8", "vp9", "av1", "mpeg4"];
 // Effects the video worker can apply
 const VIDEO_TOOLS = [
   "brightness", "contrast", "saturation", "rotate", "resize",
-  "binarization", "cut", "border", "trim", "speed", "subtitles", "extract_frames",
+  "binarization", "cut", "border", "trim", "speed", "subtitles", "extract_frames", "remove_silence",
 ];
 // Effects that only exist for video (images ignore them)
-const VIDEO_ONLY_TOOLS = ["trim", "speed", "subtitles", "extract_frames"];
+const VIDEO_ONLY_TOOLS = ["trim", "speed", "subtitles", "extract_frames", "remove_silence"];
 
 // Effects that belong to the video they were defined on (params.imgId),
 // because their values only make sense for that video
-const PER_VIDEO_TOOLS = ["trim", "speed"];
+const PER_VIDEO_TOOLS = ["trim", "speed", "remove_silence"];
 
 const num = (name, def) => {
   const v = parseFloat(process.env[name]);
@@ -67,7 +67,7 @@ function ffprobe(filePath) {
     execFile(
       "ffprobe",
       ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", filePath],
-      { maxBuffer: 10 * 1024 * 1024 },
+      { maxBuffer: 10 * 1024 * 1024, timeout: 30000 },
       (err, stdout) => {
         if (err) return reject(new Error("Unreadable or corrupted video file"));
         try {
@@ -85,29 +85,33 @@ async function probeVideoBuffer(buffer, originalname) {
   const tmp = path.join(os.tmpdir(), `${uuidv4()}${path.extname(originalname || ".mp4")}`);
   fs.writeFileSync(tmp, buffer);
   try {
-    const data = await ffprobe(tmp);
-    const streams = data.streams || [];
-    const video = streams.find((s) => s.codec_type === "video");
-    const audio = streams.find((s) => s.codec_type === "audio");
-    if (!video) throw new Error("The file has no video stream");
-
-    const duration = parseFloat((data.format || {}).duration || video.duration || "0");
-    const [n, d] = String(video.avg_frame_rate || video.r_frame_rate || "0/1").split("/");
-    const fps = parseFloat(d) ? parseFloat(n) / parseFloat(d) : 0;
-
-    return {
-      duration,
-      width: video.width,
-      height: video.height,
-      fps: Math.round(fps * 100) / 100,
-      video_codec: video.codec_name,
-      audio_codec: audio ? audio.codec_name : null,
-      format_name: (data.format || {}).format_name,
-      size_bytes: buffer.length,
-    };
+    return await probeVideoFile(tmp);
   } finally {
     fs.rmSync(tmp, { force: true });
   }
+}
+
+async function probeVideoFile(filePath) {
+  const data = await ffprobe(filePath);
+  const streams = data.streams || [];
+  const video = streams.find((s) => s.codec_type === "video");
+  const audio = streams.find((s) => s.codec_type === "audio");
+  if (!video) throw new Error("The file has no video stream");
+
+  const duration = parseFloat((data.format || {}).duration || video.duration || "0");
+  const [n, d] = String(video.avg_frame_rate || video.r_frame_rate || "0/1").split("/");
+  const fps = parseFloat(d) ? parseFloat(n) / parseFloat(d) : 0;
+
+  return {
+    duration,
+    width: video.width,
+    height: video.height,
+    fps: Math.round(fps * 100) / 100,
+    video_codec: video.codec_name,
+    audio_codec: audio ? audio.codec_name : null,
+    format_name: (data.format || {}).format_name,
+    size_bytes: (await fs.promises.stat(filePath)).size,
+  };
 }
 
 // Validates a video against the accepted formats and the profile limits.
@@ -117,10 +121,16 @@ function validateVideo(meta, originalname, mimetype, userType) {
   if (!VIDEO_EXTENSIONS.includes(ext) && !VIDEO_MIMES.includes(mimetype)) {
     return `Unsupported video format. Accepted formats: ${VIDEO_EXTENSIONS.join(", ")}`;
   }
+  if (!String(meta.format_name || "").split(",").some(name => ["mov", "mp4", "webm"].includes(name))) {
+    return "Unsupported video container";
+  }
+  if (![meta.width, meta.height, meta.size_bytes].every(n => Number.isSafeInteger(n) && n > 0)) {
+    return "Invalid video dimensions or size";
+  }
   if (!ALLOWED_VIDEO_CODECS.includes(meta.video_codec)) {
     return `Unsupported video codec '${meta.video_codec}'. Accepted codecs: ${ALLOWED_VIDEO_CODECS.join(", ")}`;
   }
-  if (!(meta.duration > 0)) {
+  if (!Number.isFinite(meta.duration) || meta.duration <= 0) {
     return "Could not determine the video duration";
   }
 
@@ -162,7 +172,12 @@ function videoPipeline(project, imgId) {
   return [...(project.tools || [])]
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
     .filter((t) => appliesToVideo(t, imgId))
-    .map((t) => ({ procedure: t.procedure, params: t.params }));
+    .map(({ procedure, params }) => {
+      if (procedure !== "remove_silence") return { procedure, params };
+      // The worker never needs the unselected review or the analysis audio.
+      return { procedure, params: { imgId: params?.imgId, cuts: params?.cuts,
+        confirmLargeCut: params?.confirmLargeCut === true } };
+    });
 }
 
 // Pipeline effects that make no sense for video
@@ -217,6 +232,7 @@ module.exports = {
   isVideoMedia,
   videoOutputName,
   probeVideoBuffer,
+  probeVideoFile,
   validateVideo,
   imageTools,
   videoPipeline,

@@ -503,6 +503,36 @@ router.post(
  * @body { "procedure": String, "params": Object }
  * @returns Post answer structure in case of success
  */
+const silenceRoute = "/:user/:project/silence-analysis";
+
+async function forwardSilenceAnalysis(req, res) {
+  const ownerId = req.query.owner || req.params.user;
+  const callerId = req.authUserId || req.params.user;
+  const suffix = req.params.analysis ? "/" + encodeURIComponent(req.params.analysis) : "";
+  try {
+    const response = await axios({
+      method: req.method,
+      url: projectsURL + `${ownerId}/${req.params.project}/silence-analysis${suffix}`,
+      data: req.method === "POST" ? req.body : undefined,
+      httpsAgent,
+      params: req.query.share ? { share: req.query.share } : undefined,
+      headers: {
+        Authorization: req.headers.authorization,
+        "X-Project-Version": req.headers["x-project-version"],
+        "X-Caller-Id": callerId,
+        "X-Op-Id": req.headers["x-op-id"],
+      },
+    });
+    return res.status(response.status).json(response.data);
+  } catch (error) {
+    return forwardAxiosError(res, error, "Silence analysis request failed");
+  }
+}
+
+router.post(silenceRoute, auth.checkToken, forwardSilenceAnalysis);
+router.delete(silenceRoute + "/:analysis", auth.checkToken, forwardSilenceAnalysis);
+router.get(silenceRoute + "/:analysis", auth.checkToken, forwardSilenceAnalysis);
+
 router.post("/:user/:project/tool", auth.checkToken, function (req, res, next) {
   const ownerId = req.query.owner || req.params.user;
   const callerId = req.authUserId || req.params.user;
@@ -594,6 +624,7 @@ router.post(
             Authorization: req.headers["authorization"],
             "X-Project-Version": req.headers["x-project-version"],
             "X-Caller-Id": callerId,
+            "X-Op-Id": req.headers["x-op-id"],
           },
          }
       )
@@ -602,7 +633,7 @@ router.post(
         if (resp.headers?.["x-project-version"]) {
           res.set("X-Project-Version", resp.headers["x-project-version"]);
         }
-        return res.status(201).jsonp(resp.data);
+        return res.status(resp.status).jsonp(resp.data);
       })
     .catch((err) => forwardAxiosError(res, err, "mensagem fallback"))
 

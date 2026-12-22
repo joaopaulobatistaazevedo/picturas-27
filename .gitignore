@@ -16,3 +16,8 @@ backups/
 __pycache__/
 *.py[cod]
 .venv/
+.pytest_cache/
+.next/
+coverage/
+.env.*
+!.env.example

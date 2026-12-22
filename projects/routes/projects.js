@@ -10,6 +10,7 @@ const FormData = require("form-data");
 const fs = require("fs");
 const fs_extra = require("fs-extra");
 const path = require("path");
+const { pipeline } = require("stream/promises");
 const mime = require("mime-types");
 
 const JSZip = require("jszip");
@@ -83,6 +84,11 @@ const httpsAgent = new https.Agent({
 });
 
 const users_ms = "https://users:10001/";
+
+const SilenceAnalysis = require("../models/silenceAnalysis");
+const { receiveAnalysis, reconcileAnalyses } = require("./silence");
+const { validateSilenceTools } = require("../utils/review");
+const { updateSilenceQuota } = require("../utils/quota");
 
 const enforcePresenceLimit = require("../middleware/enforcePresenceLimit");
 
@@ -175,10 +181,17 @@ function process_msg() {
     // variáveis “seguras” para usar no catch
     let runnerIdSafe = null;
     let ownerIdSafe = null;
+    let isSilenceReply = false;
 
     try {
       const msg_content = JSON.parse(msg.content.toString());
       const msg_id = msg_content.correlationId;
+      isSilenceReply = typeof msg_id === "string" && msg_id.startsWith("silence-analysis-");
+
+      if (isSilenceReply) {
+        await receiveAnalysis(msg_content);
+        return;
+      }
 
       const process = await Process.getOneByMsgId(msg_id);
       if (!process) return;
@@ -523,7 +536,7 @@ if (/preview/.test(msg_id) && isLast) {
         params
       );
     } catch (err) {
-
+      if (isSilenceReply) throw err;
       console.error("[process_msg] error:", err);
 
       const target = runnerIdSafe || ownerIdSafe;
@@ -1093,6 +1106,8 @@ router.post("/:user/:project/preview/:img", checkSharePermission, requireEditPer
       if (pipelineError) return res.status(400).jsonp(pipelineError);
 
       const previewImg = project.imgs.filter((i) => i._id == req.params.img)[0];
+      const silenceError = await validateSilenceTools(project, project.tools);
+      if (silenceError) return res.status(422).json({ message: silenceError });
       if (!previewImg) {
         return res.status(404).jsonp("No image with such id.");
       }
@@ -1393,6 +1408,8 @@ router.post(
   addProjectMedia("video")
 );
 
+require("./silence").installAnalysis(router);
+
 // Add new tool to a project
 router.post("/:user/:project/tool", checkSharePermission, requireEditPermission, enforcePresenceLimit, requireProjectVersion, (req, res, next) => {
   // Reject posts to tools that don't fullfil the requirements
@@ -1405,7 +1422,7 @@ router.post("/:user/:project/tool", checkSharePermission, requireEditPermission,
 
   let required_types = ["free", "premium"];
 
-  if (!advanced_tools.includes(req.body.procedure))
+  if (!advanced_tools.includes(req.body.procedure) && req.body.procedure !== "remove_silence")
     required_types.push("anonymous");
 
   const callerId = getCallerId(req);
@@ -1425,6 +1442,10 @@ router.post("/:user/:project/tool", checkSharePermission, requireEditPermission,
           const tools = insertPipelineTool(project.tools, tool);
           const pipelineError = validateFrameExtraction(tools);
           if (pipelineError) return res.status(400).jsonp(pipelineError);
+          if (tool.procedure === "remove_silence") {
+            const error = await validateSilenceTools(project, tools, String(callerId));
+            if (error) return res.status(422).json({ message: error });
+          }
           project.tools = tools;
 
           const updated = await Project.updateIfVersion(
@@ -1548,6 +1569,8 @@ router.post("/:user/:project/process", checkSharePermission, requireEditPermissi
 
       // Video
       const hasVideos = project.imgs.some(isVideoMedia);
+      const silenceError = await validateSilenceTools(project, project.tools);
+      if (silenceError) return res.status(422).json({ message: silenceError });
       if (hasVideos) {
         const bad = unsupportedVideoTools(project);
         if (bad.length > 0) {
@@ -1871,6 +1894,10 @@ router.put(
 
           const pipelineError = validateFrameExtraction(project.tools);
           if (pipelineError) return res.status(400).jsonp(pipelineError);
+          if (prev_tool.procedure === "remove_silence") {
+            const error = await validateSilenceTools(project, project.tools, String(getCallerId(req)));
+            if (error) return res.status(422).json({ message: error });
+          }
 
           const updated = await Project.updateIfVersion(
             req.params.user,

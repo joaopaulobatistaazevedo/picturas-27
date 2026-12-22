@@ -119,6 +119,7 @@ export type ToolNames =
   | "expand_ai"
   | "trim"
   | "speed"
+  | "remove_silence"
   | "subtitles"
   | "extract_frames"
   | "project";

@@ -17,6 +17,8 @@ app.set("views", path.join(__dirname, "views"));
 app.set("view engine", "jade");
 
 app.use(logger("dev"));
+// A review can contain 2000 edited intervals and its selected subset.
+app.use(["/projects/:user/:project/tool", "/projects/:user/:project/reorder"], express.json({ limit: "1mb" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());

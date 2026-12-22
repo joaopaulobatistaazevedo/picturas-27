@@ -158,7 +158,7 @@ def validate_tools(tools: list) -> None:
             raise InvalidExtraction("Frame extraction must appear once, at the end of the pipeline")
         validate_params(tools[-1].get("params", {}))
     for tool in tools:
-        if tool.get("procedure") not in SUPPORTED | {"subtitles", "extract_frames"}:
+        if tool.get("procedure") not in SUPPORTED | {"subtitles", "extract_frames", "remove_silence"}:
             raise UnsupportedEffect(
                 f"Effect '{tool.get('procedure')}' is not available for video"
             )
@@ -313,6 +313,39 @@ def process_video(input_path: str, output_path: str, tools: list,
             return extract_frames(edited, output_path, info, tools[-1].get("params", {}),
                                   lambda pct: progress_cb(70 + int(pct * 0.3)) if progress_cb else None,
                                   preview=preview)
+    silence_index = next((i for i in reversed(range(len(tools)))
+                          if tools[i].get("procedure") == "remove_silence"), None)
+    if silence_index is not None:
+        from silence import apply_cuts
+
+        target = Path(output_path).resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="silence-", dir=target.parent) as work:
+            source = input_path
+            suffix = tools[silence_index + 1:]
+            stage_start = 35 if silence_index else 0
+            stage_end = 65 if suffix or preview else 100
+
+            def progress(start, end):
+                return (lambda value: progress_cb(start + int(value * (end-start) / 100))
+                        if progress_cb else None)
+
+            if progress_cb:
+                progress_cb(0)
+            if silence_index:
+                source = str(Path(work) / "prefix.mp4")
+                process_video(input_path, source, tools[:silence_index], progress(0, stage_start))
+            edited = str(Path(work) / "edited.mp4")
+            apply_cuts(source, edited, tools[silence_index].get("params", {}),
+                       progress(stage_start, stage_end))
+            if suffix or preview:
+                return process_video(edited, output_path, suffix, progress(stage_end, 100), preview)
+            result = probe(edited)
+            result["frames"] = round(result["duration"] * result["fps"])
+            os.replace(edited, target)
+        if progress_cb:
+            progress_cb(100)
+        return result
     if not any(t.get("procedure") == "subtitles" for t in tools):
         return _process_video(input_path, output_path, tools, progress_cb, preview)
 

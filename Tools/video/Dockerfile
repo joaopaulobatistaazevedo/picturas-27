@@ -7,9 +7,11 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY ./video .
-COPY ./utils ./utils
+COPY ./video/requirements.txt .
+COPY ./utils/requirements.txt ./utils/
 RUN pip install --no-cache-dir -r ./utils/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
+COPY ./video .
+COPY ./utils ./utils
 
 CMD [ "python", "-u", "video.py" ]

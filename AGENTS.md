@@ -3,6 +3,75 @@
 Guidance for AI coding agents (and humans) working on this repository. `README.md` is the
 user-facing documentation; this file is the short version an agent needs before changing code.
 
+## Phase 3 integration plan
+
+1. **Review the baseline and Phase 1 submissions.** Record the official starting commit
+   and the baseline test results. Compare the Phase 1 catalogue with the official
+   application. Check the original reports and MVPs for each candidate's scope and
+   implementation status.
+2. **Select three features.** Choose distinct features that are new to the official
+   application and have sufficient complexity. Record the source team and use case
+   (for example, `PL3-G1/UC-VID-004`) and justify each choice by its value to users and
+   its fit with the existing tools. Credit the source teams in `AUTHORS.md`.
+3. **Revise the requirements.** Document the differences from the source specification.
+   Give each revised use case a `UC-F3-nn` ID and its requirements
+   `REQ-F3-{FUNC}-nnn` IDs with verifiable acceptance criteria. Define supported media,
+   pipeline ordering and compatibility, batch behaviour, profile limits, quotas and
+   failure handling.
+4. **Design and implement with AI assistance.** Pick the components to change using
+   the existing architecture and record significant decisions as `DA-nn` entries
+   with their alternatives and consequences. Implement one feature at a time through
+   the normal application flow. Record which parts of the source MVP were reused,
+   adapted or rewritten, and keep changes in small, traceable commits.
+5. **Test each feature and the combined solution.** Add automated unit and integration
+   tests, plus end-to-end tests where appropriate. Cover valid inputs, errors, partial
+   failures, limits, quotas, pipeline combinations and batches. Run regression tests
+   for existing image and video flows. Record test IDs and results, linking each
+   requirement to the components and tests that verify it.
+6. **Prepare the release and report.** Verify deployment and test instructions,
+   environment configuration, health checks and logging. Update `README.md` and
+   `AGENTS.md` as needed. Assemble the report, its editable source and the solution
+   archive with Git history and without generated artefacts.
+
+Throughout the work, document changes, decisions, test results and known limitations
+as they arise. Record relevant AI prompts, tools and configuration, the tasks they
+supported, and what the student reviewed and verified.
+
+## Decision log
+
+Record every Phase 3 decision that affects requirements, user-visible behaviour,
+architecture, data, tests, security, operations or release in the canonical
+[`docs/fase-3/decisoes.md`](docs/fase-3/decisoes.md) file. Do this when the
+decision is made, including decisions made during specification and clarification.
+Give each decision a stable `DA-nn` ID and record its date, context and linked
+requirement IDs, the credible options considered, the selected option, why it was
+chosen, and its consequences, risks and follow-up evidence. Record rejected
+options and their trade-offs; do not write only the chosen outcome. Keep detailed
+component designs in `arquitetura.md` when useful, but link them to the canonical
+decision entry. Reference the `DA-nn` IDs from the related feature specification,
+plan, tasks and report. Never silently replace a decision: append a new decision
+that explains what changed and why.
+
+## Required Spec Kit workflow
+
+The command names and task-by-task workflow, including the handoff from
+`001-remove-silence` to `002-anonymize-faces-plates`, are documented in
+[`docs/fase-3/GUIA-SPECKIT.md`](docs/fase-3/GUIA-SPECKIT.md).
+
+Use the local Codex skills in `.agents/skills/` for all Phase 3 feature work.
+Apply `$speckit-constitution` once for the project. For each feature follow
+`$speckit-specify`, `$speckit-clarify`, `$speckit-plan`, `$speckit-tasks`,
+`$speckit-analyze` and `$speckit-implement`, using the corresponding local skill
+instructions and scripts. On resumption, read the active feature's existing
+artefacts and resume at the appropriate step.
+
+Update the feature's `spec.md` and `plan.md` when requirements or design change.
+Update `tasks.md` in the same work session as each implementation or test. Record
+the commands, observed results and known gaps there. Check a task only when its
+full scope and associated verification are complete. Keep Phase 3 identifiers
+consistent across the specifications, architectural decisions, evidence and
+report. Link the authoritative task lists from the handoff document.
+
 ## What the app is
 
 PictuRAS is a web editor for images and videos, built as Docker Compose microservices. Users

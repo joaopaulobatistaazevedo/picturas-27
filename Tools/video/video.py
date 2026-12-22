@@ -20,6 +20,7 @@ from pika.exchange_type import ExchangeType
 
 import utils.env as env
 from effects import UnsupportedEffect
+from silence import analyze_timeline
 from video_processor import InvalidSpeed, InvalidTrim, InvalidVideo, process_video
 
 EXCHANGE = "picturas"
@@ -131,7 +132,8 @@ class VideoWorker:
             msg_id = info["messageId"]
             params = info["parameters"]
             input_uri = params["inputImageURI"]
-            output_uri = params["outputImageURI"]
+            mode = params.get("mode", "render")
+            output_uri = None if mode == "silence_analysis" else params["outputImageURI"]
             tools = params.get("tools") or []
             preview = bool(params.get("preview"))
             progress = params.get("progress") or {}
@@ -148,13 +150,34 @@ class VideoWorker:
                               "The procedure received does not fit into this tool", input_uri)
         else:
             try:
-                result = process_video(
-                    input_uri, output_uri, tools, preview=preview,
-                    progress_cb=lambda pct: self._progress(progress, preview, pct),
-                )
-                self._reply_success(msg_id, started, output_uri, result)
-                print(f"[video] msg={msg_id} ok frames={result['frames']} "
-                      f"t={(now() - started).total_seconds():.1f}s", flush=True)
+                if params.get("deadlineMs", float("inf")) <= time.time() * 1000:
+                    raise ValueError("Video job expired")
+                if mode == "silence_analysis":
+                    sent = datetime.datetime.fromisoformat(info.get("timestamp", started.isoformat()))
+                    self._progress(progress, False, 0)
+                    result = analyze_timeline(input_uri, tools, params.get("options", {}))
+                    self._publish(PROJECT_QUEUE, {
+                        "messageId": f"video-{uuid.uuid4()}",
+                        "correlationId": msg_id,
+                        "timestamp": now().isoformat(),
+                        "status": "success",
+                        "output": {"type": "silence_analysis", **result},
+                        "metadata": {
+                            "queueTime": max(0, (started - sent).total_seconds() * 1000),
+                            "processingTime": (now() - started).total_seconds() * 1000,
+                        },
+                    })
+                    self._progress(progress, False, 100)
+                elif mode == "render":
+                    result = process_video(
+                        input_uri, output_uri, tools, preview=preview,
+                        progress_cb=lambda pct: self._progress(progress, preview, pct),
+                    )
+                    self._reply_success(msg_id, started, output_uri, result)
+                    print(f"[video] msg={msg_id} ok frames={result['frames']} "
+                          f"t={(now() - started).total_seconds():.1f}s", flush=True)
+                else:
+                    raise ValueError("Unknown video job mode")
             except UnsupportedEffect as e:
                 self._reply_error(msg_id, started, CODES["unsupported_effect"], str(e), input_uri)
             except InvalidTrim as e:
