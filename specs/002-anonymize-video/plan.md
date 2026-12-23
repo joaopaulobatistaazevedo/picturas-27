@@ -4,13 +4,13 @@
 
 ## Summary
 
-Estender o pipeline de vídeo existente com deteção, seguimento e máscara de rostos e matrículas, mantendo a anonimização dentro do worker `Tools/video`. O orquestrador valida autorização, fonte, opções, snapshot relevante e quota antes de iniciar. Uma falha de privacidade nunca pode publicar uma saída sem todas as classes selecionadas protegidas. Decisões relacionadas: DA-02, DA-04, DA-05, DA-06 e DA-08 em [decisoes.md](../../docs/fase-3/decisoes.md).
+Estender o pipeline de vídeo existente com deteção, seguimento e máscara de rostos e matrículas, mantendo a anonimização dentro do worker `Tools/video`. O orquestrador valida autorização, fonte, opções, snapshot relevante e quota antes de iniciar. Uma falha de privacidade nunca pode publicar uma saída sem todas as classes selecionadas protegidas. Decisões relacionadas: DA-02, DA-04, DA-05, DA-06, DA-08, DA-09, DA-13, DA-16, DA-17, DA-18 e DA-22 em [decisoes.md](../../docs/fase-3/decisoes.md).
 
 ## Technical Context
 
 **Language/Version**: JavaScript / Node.js (projects, apiGateway, users); Python 3.11 (video worker); TypeScript (frontend)
 
-**Primary Dependencies**: Express, MongoDB/Mongoose, RabbitMQ, Next.js/React, FFmpeg/ffprobe, Pillow; modelos de deteção e seguimento ainda sujeitos a avaliação documentada
+**Primary Dependencies**: Express, MongoDB/Mongoose, RabbitMQ, Next.js/React, FFmpeg/ffprobe, Pillow, ONNX Runtime e modelos de deteção fixados por hash para uso assistido local (DA-22)
 
 **Storage**: MongoDB para projeto, execução e resultados; SeaweedFS para originais/saídas; volume temporário partilhado para o worker; modelos persistidos em volume configurado
 
@@ -20,7 +20,7 @@ Estender o pipeline de vídeo existente com deteção, seguimento e máscara de 
 
 **Project Type**: Aplicação web com microserviços e processamento assíncrono de vídeo
 
-**Performance Goals**: CPU, 20 s, 1280×720, 30 fps, ambas classes: máximo 60 s de processamento, excluindo fila; avaliar pelo menos 100 ocorrências anotadas por classe e cobertura mínima de 98% por classe
+**Performance Goals**: CPU, 20 s, 1280×720, 30 fps, ambas classes: mediana máxima de 120 s de processamento, excluindo fila; avaliar pelo menos 100 ocorrências anotadas por classe e cobertura mínima de 80% por classe
 
 **Constraints**: Preservar presença/ausência de áudio e duração dentro de um fotograma; 0,65 inclusive para iniciar seguimento; reiniciar estado em mudança de plano e fronteira de clip; anonimização precede `extract_frames`; não publicar saída desprotegida; manter compatibilidade de pipelines sem anonimização
 
@@ -30,7 +30,7 @@ Estender o pipeline de vídeo existente com deteção, seguimento e máscara de 
 
 ### Before Phase 0
 
-- **I. Traceable requirements — PASS.** PL2-G6/UC-VID-003 e REQ-F3-BLUR-001–009, COM-001–005; decisões DA-02, DA-04, DA-05, DA-06 e DA-08.
+- **I. Traceable requirements — PASS.** PL2-G6/UC-VID-003 e REQ-F3-BLUR-001–010, COM-001–005; decisões DA-02, DA-04, DA-05, DA-06, DA-08 e DA-22.
 - **II. Compatible pipelines — PASS.** Integração no worker existente; manter ordem, compatibilidade com legendas/cortes e anonimização antes de extração terminal de fotogramas.
 - **III. Recoverable processing — PASS.** Snapshot validado antes de reserva, execução idempotente, sem output parcial, preservação de resultados anteriores e compensação por resultado.
 - **IV. Evidence before release — PASS.** Cobertura, falsos positivos, desempenho, limites, quota, falhas e regressão têm critérios mensuráveis.
@@ -48,10 +48,16 @@ Estender o pipeline de vídeo existente com deteção, seguimento e máscara de 
 
 1. A UI recolhe classes, estilo e intensidade e pede preview pelo modo de preview já suportado pelo worker. O worker analisa apenas o início limitado por `VIDEO_PREVIEW_SECONDS`; a resposta preview não pode ser tipada como scan integral nem declarar zero alvos. Preview não reserva quota de exportação.
 2. `projects` valida acesso, vídeo e perfil; calcula a impressão digital da fonte e dos efeitos anteriores relevantes. DA-08: mudanças alheias não bloqueiam; alterações relevantes interrompem antes de reservar quota e pedem confirmação atualizada.
-3. O serviço de quota reserva idempotentemente as operações antes do dispatch. Cada resultado é liquidado uma vez; zero alvos após análise integral liberta apenas o custo da anonimização desse vídeo.
+3. O serviço de quota reserva idempotentemente as operações antes do dispatch. Cada resultado é liquidado uma vez; zero alvos após análise integral sem correção manual liberta apenas o custo da anonimização desse vídeo.
 4. `Tools/video` mantém o fluxo decode/process/encode existente. Módulos separados encapsulam detetor, seguimento por classe/clip/plano e máscaras mosaic/blur. Modelos pedidos indisponíveis ou falhas de tracking abortam a saída.
 5. A máscara corre antes de `extract_frames`; legendas e restantes passos conservam a ordem validada. A saída é validada por ffprobe antes da publicação.
 6. Eventos de progresso têm no máximo um aviso ao atingir 60 s na etapa; deadline global usa COM-004. Idempotência, cleanup e publicação seguem o padrão de execução existente.
+
+### Revisão assistida (DA-22)
+
+O worker usa SCRFD 2.5G e YOLOv9-t 640 em ONNX Runtime CPU e verifica os bytes antes de abrir cada sessão. O serviço projects confirma os hashes na resposta. A avaliação fica delimitada ao protocolo de primeiro plano de BLUR-006. A descrição dos modelos, origem e limites está em [research.md](research.md).
+
+O vídeo com os efeitos pedidos, exceto a extração terminal, fica em armazenamento temporário privado. A API entrega-o só ao editor que iniciou o pedido. O leitor usa os intervalos reproduzidos para permitir a confirmação. O servidor exige declaração de revisão e reclama atomicamente a revisão identificada. Cada edição manda a lista integral de retângulos ao worker para sobreposição na base automática. A aprovação publica os bytes revistos ou envia essa versão à extração. O prazo inclui revisão. A composição de vários vídeos continua incompatível com a revisão por fonte na mesma execução.
 
 ### Project Structure
 
@@ -103,7 +109,7 @@ users/routes/users.js            # reserva/liquidação interna de quota
 README.md                        # instruções ao utilizador/operador
 ```
 
-**Structure Decision**: Alterar os serviços atuais e acrescentar módulos ao worker de vídeo; não criar serviço nem fila nova. O modelo concreto de deteção só será fixado após investigação e medição, sem relaxar os critérios da especificação.
+**Structure Decision**: Alterar os serviços atuais e acrescentar módulos ao worker de vídeo; não criar serviço nem fila nova. Para a modalidade assistida local, usar os modelos fixados por hash em DA-22, sem pesos na imagem; distribuição externa continua sujeita a revisão de licença e proveniência.
 
 **Preview contract**: Reutilizar `preview: true` e `VIDEO_PREVIEW_SECONDS` do worker existente. O resultado de preview é explicitamente parcial, não altera estado/cobrança de exportação e não pode gerar `no_targets`; só o modo `render` integral pode fazê-lo depois de varrer todos os frames com os modelos pedidos operacionais.
 

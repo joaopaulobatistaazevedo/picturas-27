@@ -32,7 +32,7 @@ Persistido numa entidade dedicada de execução, separada dos `Process` de etapa
 | `projectVersion` | inteiro não negativo | Diagnóstico; alterações não relacionadas não invalidam por si só |
 | `quotaReservation` | referência idempotente, não nula depois de reservar | Reserva e dia de quota |
 | `status` | enum do ciclo abaixo | Estado da execução |
-| `deadline` | timestamp não nulo | Limite de processamento |
+| `deadline` | timestamp não nulo | Limite de processamento e revisão |
 | `progress` | percentagem 0–100 ou evento conhecido | Progresso por resultado |
 | `warningSentAt` | timestamp nullable | Garantia de aviso único aos 60 s |
 | `outputReference` | URI nullable | Saída publicada apenas após validação |
@@ -42,10 +42,11 @@ Persistido numa entidade dedicada de execução, separada dos `Process` de etapa
 
 ## Transições
 
-`validated → reserved → queued → processing → succeeded | no-targets | failed | cancelled | expired`.
+`validated → reserved → queued → processing → uploading → review → uploading → settling → succeeded | no-targets | failed | cancelled | expired`.
 
-- Só `succeeded` publica vídeo, após verificar que todas as classes pedidas foram processadas e ffprobe valida saída.
-- `no-targets` requer análise integral e todos os modelos operacionais; liberta apenas o custo da anonimização.
+- Em `review`, `metadata` guarda base automática, rascunho atual, revisão UUID, duração, máscaras e relatório de deteção. Caminhos internos nunca saem na API. A correção regressa a `queued`, ou restaura a base com nova revisão se a lista estiver vazia. A extração aprovada também passa por `queued`.
+- Só há publicação após confirmação da versão validada com ffprobe. A revisão não se aplica a imagens independentes.
+- `no-targets` requer análise integral, todos os modelos operacionais e ausência de correção manual; liberta apenas o custo da anonimização. Os outros efeitos aprovados podem produzir saída.
 - Falhas de modelo/tracking nunca passam a `succeeded`; apagar temporários e liquidar reserva uma única vez.
 - Reenvio com a mesma chave devolve a execução existente; nova intenção explícita cria nova execução sujeita a quota.
 
