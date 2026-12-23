@@ -9,7 +9,7 @@
 
 ## 1. Verificar seleção, limites e custo
 
-Depois de implementar o editor e as rotas:
+No editor em modo carrossel, usar **Join videos**.
 
 1. Criar um projeto e carregar 2, 5 ou 20 vídeos válidos conforme o perfil.
 2. Abrir a ferramenta de concatenação. Confirmar miniatura, nome, duração, áudio, posição, total e custo.
@@ -43,15 +43,26 @@ docker compose exec -T projects node --test tests/concatenate.test.js tests/proc
 Reconstruir os serviços alterados e confirmar saúde:
 
 ```bash
-docker compose up -d --build frontend api_gateway projects video_tool
+docker compose up -d --build frontend api_gateway projects users video_tool brightness_tool
 docker compose restart nginx
 docker compose ps
 ```
 
-Executar o ensaio ponta a ponta (a ser criado durante a implementação):
+Executar numa instalação de desenvolvimento. Cada ensaio cria uma conta e um projeto de teste que ficam disponíveis para inspeção.
 
 ```bash
-python3 specs/003-concatenate-videos/tests/concatenate_e2e.py
+cd specs/003-concatenate-videos/tests
+python3 -m pip install -r requirements-dev.txt
+python3 -m playwright install chromium
+python3 selection_e2e.py
+python3 concatenate_e2e.py
+JOIN_COUNT=5 python3 concatenate_e2e.py
+TEST_PROFILE=premium JOIN_COUNT=2 python3 concatenate_e2e.py
+TEST_PROFILE=premium python3 concatenate_e2e.py
+TEST_PROFILE=premium python3 formats_e2e.py
+python3 mixed_e2e.py
+cd ../../..
+docker compose exec -T projects node tests/composition-expiry.integration.js
 ```
 
 **Esperado:** um projeto Free concatena dois clips curtos e um projeto Premium aceita uma seleção maior; a saída descarregada tem a ordem confirmada, duração dentro de um frame, resolução/FPS do primeiro clip editado, áudio sincronizado ≤40 ms e limites válidos. O teste também provoca falha numa fonte, quota insuficiente, cancelamento e reenvio; a composição falhada não é publicada, saídas independentes bem-sucedidas e resultados anteriores permanecem e nenhum custo é duplicado.
@@ -59,7 +70,7 @@ python3 specs/003-concatenate-videos/tests/concatenate_e2e.py
 ## 4. Fazer regressão dos pipelines existentes
 
 ```bash
-env PYTHONPATH=/tmp/ras-video-worker-deps:Tools python3 -m pytest -q Tools/video/tests
+PYTHONPATH=Tools Tools/video/.venv/bin/python -m pytest -q Tools/video/tests
 docker compose exec -T projects node --test tests/video-pipeline.test.js tests/frame-extraction.test.js tests/process-batch.test.js
 ```
 

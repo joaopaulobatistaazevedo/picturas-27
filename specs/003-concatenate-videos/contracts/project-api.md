@@ -51,3 +51,11 @@ The existing project preview flow is extended to address the composed output ID,
 **Request:** `DELETE /api-gateway/projects/{user}/{project}/process` with the active project version/run identity.
 
 Cancellation invalidates the run token, releases only unconsumed reservations once, removes run-scoped temporary objects, and retains completed independent outputs and prior published results. Late worker responses cannot publish.
+
+### Compatibility details (DA-20)
+
+Send `X-Run-Id` on GET to read the JSON run state, including `done`, `state` and
+`outputs` with progress, cost and settlement. GET without it downloads the existing
+ZIP. The editor uses `POST /preview/composition` or the current media preview
+route for a saved join. Both return the preview run ID. Preview never changes
+the export ZIP. DELETE accepts the run ID and project version and returns 204.

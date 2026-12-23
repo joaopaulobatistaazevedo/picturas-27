@@ -3,12 +3,12 @@
 - [x] T001 [US1] Testes de limites e áudio sintético em `Tools/video/tests/test_silence.py`.
 - [x] T002 [US1] SIL-001 a 003 no worker para áudio sem música.
 - [x] T003 [US1] Medir cobertura e precisão de SIL-009 em amostras anotadas com e sem música.
-- [ ] T004 [US1] Validar acesso, limites, análise assíncrona, reserva autenticada, concorrência, expiração, falhas e compensação em projects e users (COM-001,002, SIL-007,012).
-- [ ] T005 [US2] Recuperar a revisão completa em nova sessão e invalidar alterações à entrada, opções e prefixo (SIL-005,008).
-- [ ] T006 [US2] Validar configuração, audição, seleção e desempenho do editor em Chromium (SIL-001,004,005,010).
+- [x] T004 [US1] Validar acesso, limites, análise assíncrona, reserva autenticada, concorrência, expiração, falhas e compensação em projects e users (COM-001,002, SIL-007,012).
+- [x] T005 [US2] Recuperar a revisão completa em nova sessão e invalidar alterações à entrada, opções e prefixo (SIL-005,008).
+- [x] T006 [US2] Validar configuração, audição, seleção e desempenho do editor em Chromium (SIL-001,004,005,010).
 - [x] T007 [US3] Verificar duração, sincronismo, preview, trim, speed, legendagem e extração terminal (SIL-006, COM-005).
-- [ ] T008 [US3] Validar lotes mistos, quotas, falhas, reenvios, cancelamento e desempenho no Compose (COM-001 a 005, SIL-011).
-- [ ] T009 Instruções operacionais finais, regressão integral e minirrelatório com rastreabilidade.
+- [x] T008 [US3] Validar lotes mistos, quotas, falhas, reenvios, cancelamento e desempenho no Compose (COM-001 a 005, SIL-011).
+- [x] T009 Instruções operacionais finais, regressão integral e minirrelatório com rastreabilidade.
 
 ## Evidência registada
 
@@ -98,3 +98,95 @@ Os resultados abaixo são históricos. A lista acima é a referência de estado.
 - T008 — a quota foi exercitada em concorrência, mas ainda faltam expiração,
   compensação de falhas de broker, lote misto, reenvio/cancelamento e métricas
   de desempenho no Compose.
+
+## Retoma de implementação — 2026-12-22
+
+- T004 (ainda aberta): `projects` passa a executar reconciliação de análises
+  pendentes/expiradas ao abrir MongoDB e a repetir a cada 60 s. A quota Free
+  recebe o deadline da análise (limitado a 60 min), recusa concluir uma reserva
+  expirada e mantém conclusão repetida idempotente. A integração exercita
+  deadline inválido, reserva expirada, libertação de vaga e repetição.
+- Verificações locais: `node --check users/routes/users.js`,
+  `node --check users/tests/silence-quota.integration.js`,
+  `node --check projects/app.js` e `node --check projects/routes/projects.js`
+  passaram; `node --test users/tests/internal-quota-auth.test.js` passou (1/1).
+- A integração users/MongoDB e a regressão projects não puderam ser executadas:
+  `docker compose ps --format json` terminou com `permission denied` ao socket
+  `/var/run/docker.sock`; a suite projects no host não arrancou por falta do
+  módulo `uuid`. Por isso T004 permanece aberta até executar a integração e
+  verificar reconciliação/compensação em Compose.
+- T005 (ainda aberta): o editor agora restaura perfil, modo de música, limiar,
+  duração mínima e margem a partir das opções da análise recuperada; as opções
+  são guardadas na ferramenta do projeto e revalidadas pelo servidor. Alterar
+  uma opção após a análise mostra aviso e desativa Save. Acrescentei cobertura
+  unitária de igualdade/invalidação em `projects/tests/silence.test.js` e
+  ampliei `tests/editor_e2e.py` para verificar recuperação e bloqueio. Ambos
+  passam por verificação sintática, mas a execução das suites continua pendente
+  pelo bloqueio do Docker e dependências ausentes no host.
+- Verificações posteriores nesta retoma:
+  - `docker compose exec -T projects node --test tests/silence.test.js
+    tests/video-pipeline.test.js tests/frame-extraction.test.js
+    tests/process-batch.test.js` passou 13/13, incluindo restauração/invalidação
+    das opções em `projects/tests/silence.test.js`.
+  - `docker compose build frontend` passou e compilou a UI atualizada. O build
+    reportou quatro avisos lint preexistentes em páginas/componentes não
+    relacionados; não reportou erros de tipo nem de compilação.
+  - `node --check users/routes/users.js`, `node --check
+    users/tests/silence-quota.integration.js`, `node --check projects/app.js`,
+    `node --check projects/routes/projects.js` e
+    `node --test users/tests/internal-quota-auth.test.js` passaram (1/1).
+  - `docker compose exec -T users node tests/silence-quota.integration.js`
+    não arrancou: `INTERNAL_QUOTA_TOKEN` está vazio na configuração Compose.
+    Assim, a nova verificação de expiração e a reconciliação em execução
+    continuam sem evidência integrada; T004 permanece aberta.
+  - `python3 specs/001-remove-silence/tests/editor_e2e.py` não arrancou por
+    falta de `playwright` no Python do host. `gateway_e2e.py` não conseguiu
+    abrir `localhost:8080` porque a sandbox bloqueou a ligação. T005/T006
+    permanecem abertas até validar o fluxo visual e a edição de opções no
+    Chromium.
+  - T008/T009 continuam abertas: ainda falta evidência Compose para lote misto,
+    falhas/reenvios/cancelamento e desempenho, além do minirrelatório final.
+  - Regressão repetida nesta sessão: `env PYTHONPATH=/tmp/ras-video-worker-deps:Tools
+    python3 -m pytest -q Tools/video/tests` passou 113 testes em 36,43 s, com
+    um aviso de depreciação Pillow. `docker compose exec -T projects node --test`
+    passou 13/13 e `docker compose exec -T users node --test
+    tests/internal-quota-auth.test.js` passou 1/1. `docker compose exec -T
+    video_tool python -m pytest -q tests` não arrancou porque a imagem não tem
+    pytest; a regressão de host acima foi executada. T009 continua aberta até
+    obter evidência E2E/Compose das lacunas listadas.
+- T004 concluída nesta retoma: `users/tests/silence-quota.integration.js`
+  passou com token temporário injetado apenas no Compose, testando 401/403,
+  prazo inválido, disputa concorrente da 15.ª vaga, repetição, libertação,
+  expiração e conclusão idempotente. O novo
+  `projects/tests/silence-reconciliation.integration.js` passou no Compose:
+  a falha simulada da publicação RabbitMQ devolveu 503 e libertou a reserva;
+  a falha do worker também libertou a reserva; e uma liquidação após expirar a
+  reserva marcou a análise como falhada. Nos três casos, os temporários foram
+  limpos. A regressão de `projects` passou 13/13. O fluxo assíncrono de análise
+  e exportação conserva ainda a evidência E2E registada anteriormente. O token
+  foi injetado apenas no comando Compose desta sessão; os containers foram
+  recriados depois com a configuração original.
+- T005/T006 concluídas nesta retoma. `editor_e2e.py` passou em Chromium com o
+  fluxo real de analisar, ouvir, guardar, recarregar e restaurar perfil/opções;
+  mudar o perfil apresentou aviso e bloqueou Save. A fixture sintética de SIL-010
+  mediu 30 alterações com 2000 intervalos: máximo de 92,9 ms, abaixo do limite
+  de 100 ms. Para obter este resultado, a lista usa linhas memoizadas e callbacks
+  estáveis para não redesenhar as 2000 linhas após cada interação.
+- T004/SIL-012 concluída: `concurrency_e2e.py` iniciou cinco análises ao mesmo
+  tempo em cinco projetos, recebeu cinco resultados prontos associados aos IDs
+  corretos e mediu fila de 54,6–487,1 ms e processamento de 105,8–127,3 ms.
+- T008 concluída: `gateway_e2e.py` passou com um vídeo e uma imagem no mesmo
+  projeto, aplicando remoção de silêncio ao vídeo e brilho ao lote; o ZIP
+  continha ambos os resultados e ffprobe confirmou sincronismo até 40 ms.
+  `projects` passou os testes de lote com vídeo/imagem, falha de registo e
+  cancelamento (13/13); as integrações de quota e compensação passaram. A
+  medição Compose `docker compose exec -T video_tool python - throughput <
+  specs/001-remove-silence/tests/measure_worker.py` deu medianas de 0,0965 s
+  para análise de 60 s/720p e 2,2338 s para saída de 39,97 s; os limites são
+  6 s e 20 s.
+- T009 concluída: `quickstart.md` e o minirrelatório foram atualizados com os
+  comandos e pré-requisitos para regressão, quota, E2E misto, Chromium, SIL-010,
+  SIL-011 e SIL-012. Regressão final: worker 113/113, `projects` 13/13, users
+  auth 1/1; build de produção do frontend passou. Permanece um aviso de
+  depreciação Pillow no teste de legendas e os limites de SIL-009 documentados
+  para o corpus sintético.

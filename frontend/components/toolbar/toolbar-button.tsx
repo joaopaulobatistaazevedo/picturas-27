@@ -364,7 +364,7 @@ export function ToolbarButton({
 
       {!locked && (
         <DropdownMenuContent
-          className="w-[--radix-dropdown-menu-trigger-width] min-w-64 rounded-lg"
+          className={tool?.procedure === "anonymize_video" ? "w-[min(34rem,80vw)] rounded-lg" : "w-[--radix-dropdown-menu-trigger-width] min-w-64 rounded-lg"}
           side="right"
           align="end"
           sideOffset={4}

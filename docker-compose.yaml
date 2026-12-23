@@ -137,6 +137,10 @@ services:
     restart: on-failure
     environment:
       INTERNAL_QUOTA_TOKEN: ${INTERNAL_QUOTA_TOKEN:-}
+      ANONYMIZATION_EVALUATION_PREVIEW: ${ANONYMIZATION_EVALUATION_PREVIEW:-0}
+      ANONYMIZATION_EXPORT_ENABLED: ${ANONYMIZATION_EXPORT_ENABLED:-0}
+      ANONYMIZATION_EXPORT_TIMEOUT_SECONDS: ${ANONYMIZATION_EXPORT_TIMEOUT_SECONDS:-900}
+      COMPOSITION_TIMEOUT_SECONDS: ${COMPOSITION_TIMEOUT_SECONDS:-900}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: user
@@ -262,6 +266,8 @@ services:
     restart: on-failure
     environment:
       VIDEO_PREVIEW_SECONDS: 3
+      ANONYMIZATION_ASSISTED: ${ANONYMIZATION_EXPORT_ENABLED:-0}
+      ANONYMIZATION_EVALUATION_PREVIEW: ${ANONYMIZATION_EVALUATION_PREVIEW:-0}
       WHISPER_MODEL: small
       WHISPER_CACHE_DIR: /models/whisper
       WHISPER_CPU_THREADS: 2
@@ -273,6 +279,7 @@ services:
     volumes:
       - image_data:/app/images
       - whisper_models:/models/whisper
+      - ${ANONYMIZATION_MODELS:-anonymization_models}:/models/anonymization:ro
 
   border_tool:
     build:
@@ -561,6 +568,7 @@ networks:
 
 volumes:
   whisper_models:
+  anonymization_models:
   rabbitmq_data:
   project_data:
   user_data:

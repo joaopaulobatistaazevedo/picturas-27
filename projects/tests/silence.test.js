@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { videoPipeline, validateVideo, VIDEO_LIMITS } = require("../utils/video");
-const { normalizeOptions, validateSelection, analysisPrefix, matchesTimeline } = require("../utils/review");
+const { normalizeOptions, validateSelection, analysisPrefix, matchesTimeline, matchesOptions } = require("../utils/review");
 const { makeToolsFingerprint } = require("../utils/cacheKey");
 
 test("SIL-001 defaults and inclusive limits, invalid options rejected before booking", () => {
@@ -61,6 +61,14 @@ test("SIL-005/008 only earlier effects on this source invalidate the timeline", 
   img.og_sha256 = "original";
   trim.params.end = 7;
   assert.equal(matchesTimeline(project, analysis), false);
+});
+
+test("SIL-005 restores the analyzed settings and invalidates a changed review", () => {
+  const options = normalizeOptions({ profile: "gentle", background_music: true });
+  const analysis = { options };
+  assert.equal(matchesOptions({ options: { ...options } }, analysis), true);
+  assert.equal(matchesOptions({ options: { ...options, margin_ms: 100 } }, analysis), false);
+  assert.equal(matchesOptions({}, analysis), true);
 });
 
 test("COM-002 rejects changed profile limits, invalid containers and codecs", () => {

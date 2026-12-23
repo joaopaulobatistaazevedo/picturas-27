@@ -7,10 +7,10 @@ const Project = require("../controllers/project");
 const { requireProjectVersion } = require("../middleware/projectVersion");
 const { checkSharePermission, requireEditPermission } = require("../middleware/shareAuth");
 const { requireAccount, updateSilenceQuota } = require("../utils/quota");
-const { sendConfirmedMessage } = require("../utils/rabbit_mq");
+const rabbitMq = require("../utils/rabbit_mq");
 const { makeToolsFingerprint } = require("../utils/cacheKey");
 const { isVideoMedia, unsupportedVideoTools } = require("../utils/video");
-const { downloadSource } = require("../utils/videoSource");
+const videoSource = require("../utils/videoSource");
 const { normalizeOptions, analysisPrefix, matchesTimeline } = require("../utils/review");
 
 const route = "/:user/:project/silence-analysis";
@@ -111,7 +111,7 @@ async function start(req, res) {
     await fs.mkdir(root, { recursive: true });
     directory = await fs.mkdtemp(path.join(root, "silence-"));
     const input = path.join(directory, "source" + path.extname(source.og_uri));
-    const meta = await downloadSource(owner, projectId, source, input, type);
+    const meta = await videoSource.downloadSource(owner, projectId, source, input, type);
     if (!meta.audio_codec) throw Object.assign(new Error("Silence analysis requires an audio track"), { status: 422 });
     created = await Analysis.create({
       _id: id, owner, caller, directory, project: projectId, video, options,
@@ -125,7 +125,7 @@ async function start(req, res) {
     if (!fresh || fresh.version !== req.expectedVersion || !matchesTimeline(fresh, created)) {
       throw Object.assign(new Error("The project changed. Reload and try again."), { status: 409 });
     }
-    await sendConfirmedMessage({
+    await rabbitMq.sendConfirmedMessage({
       messageId: id, timestamp: new Date().toISOString(), procedure: "video",
       parameters: { inputImageURI: input, mode: "silence_analysis", tools, options,
         progress: { user: caller, projectId, imgId: video }, deadlineMs: created.deadline.getTime() },
@@ -184,4 +184,4 @@ function installAnalysis(router) {
   router.delete(route + "/:analysis", ...account, handle(inspect));
 }
 
-module.exports = { installAnalysis, receiveAnalysis, reconcileAnalyses };
+module.exports = { installAnalysis, start, receiveAnalysis, reconcileAnalyses };

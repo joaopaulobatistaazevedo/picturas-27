@@ -32,7 +32,8 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"; // shadcn / radix menu
 import { useToast } from "@/hooks/use-toast";
-import { ProjectImage, isVideo } from "@/lib/projects";
+import { joinEstimate } from "@/lib/composition";
+import { ProjectImage, isVideo, JoinStatus } from "@/lib/projects";
 import { Progress } from "@/components/ui/progress";
 import { Card } from "@/components/ui/card";
 import { Transition } from "@headlessui/react";
@@ -86,6 +87,8 @@ export default function Project({
   const sidebar = useSidebar();
   const isMobile = useIsMobile();
   const [currentImage, setCurrentImage] = useState<ProjectImage | null>(null);
+  const joinId = useRef<string | undefined>(undefined);
+  const [joinStatus,setJoinStatus] = useState<JoinStatus>();
   const [processing, setProcessing] = useState<boolean>(false);
   const [processingProgress, setProcessingProgress] = useState<number>(0);
   const [processingSteps, setProcessingSteps] = useState<number>(1);
@@ -108,6 +111,8 @@ export default function Project({
 
   // Each image goes through each image tool (trim is video-only);
   // each video is processed in one go by the video worker (a single step).
+  const selection = project.data?.tools.find(t=>t.procedure==="concatenate")?.params as {sourceIds?:string[]} | undefined;
+  const joinCost = project.data && selection?.sourceIds ? joinEstimate(project.data,selection.sourceIds).cost : null;
   const projectImgs = project.data?.imgs ?? [];
   const projectVideos = projectImgs.filter((i) => isVideo(i));
   const imageToolCount = (project.data?.tools ?? []).filter(
@@ -125,7 +130,7 @@ export default function Project({
     (acc, v) => acc + (videoProgress[v._id] ?? 0) / 100,
     0,
   );
-  const displayedProgress = !hasVideos
+  const displayedProgress = joinStatus ? Math.round(joinStatus.outputs.reduce((sum,o)=>sum+o.progress,0)/joinStatus.outputs.length) : !hasVideos
     ? processingProgress
     : totalProcessingSteps > 0
       ? Math.min(100, Math.round(((imageStepsDone + videoFraction) * 100) / totalProcessingSteps))
@@ -589,6 +594,7 @@ const handleCancel = () => {
   // cancelar no backend
   cancelProcess.mutate(
     {
+      runId: joinId.current,
       projectVersion: project.data.version
     },
     {
@@ -658,6 +664,9 @@ const handleCancel = () => {
           <div className="flex items-center justify-between w-full xl:w-auto gap-2">
             <SidebarTrigger variant="outline" className="h-9 w-10 lg:hidden" />
                       <div className="flex items-center gap-2 flex-wrap justify-end xl:justify-normal w-full xl:w-auto">
+              {mode !== "results" && joinCost !== null && <span className="text-sm">
+                {joinCost} operation{joinCost===1?"":"s"}
+              </span>}
               {mode !== "results" && (
                 <>
                   <Button
@@ -668,6 +677,10 @@ const handleCancel = () => {
                     }
                     className="inline-flex"
                     onClick={() => {
+                      if (project.data.anonymizationExportAvailable && project.data.tools.some(t => t.procedure === "anonymize_video")) {
+                        window.dispatchEvent(new Event("open-anonymization-review"));
+                        return;
+                      }
                       // começa a contar o tempo
                       processStartTimeRef.current = performance.now();
                       setProcessing(true);
@@ -687,12 +700,25 @@ const handleCancel = () => {
                         aiProcedures.includes(t.procedure),
                       );
 
+                      setJoinStatus(undefined);
+                      joinId.current = project.data.tools.some(t=>t.procedure==="concatenate") ? crypto.randomUUID() : undefined;
                       processProject.mutate(
                         {
+                          runId: joinId.current, onProgress: setJoinStatus,
                           projectVersion: project.data.version
                         },
                         {
                           onSuccess: async (result) => {
+                            if (result.join && result.join.state === "cancelled") return;
+                            if (result.join && result.join.state !== "succeeded") {
+                              toast({title:"Some outputs failed",description:result.join.outputs.map(o=>
+                                (o.outputId==="composition"?"Joined video":projectImgs.find(i=>i._id===o.outputId)?.name)
+                                +" — "+(o.error?.message ?? o.state)).join(", "),variant:"destructive"});
+                              if (!result.join.outputs.some(o=>o.state==="succeeded")) {
+                                setProcessing(false);
+                                return;
+                              }
+                            }
                             ignoreUpdatesRef.current = false;
                             if (result.completed) {
                               await projectResults.refetch();
@@ -906,6 +932,10 @@ const handleCancel = () => {
               <h1>Processing</h1>
               <LoaderCircle className="size-[1em] animate-spin" />
             </div>
+            {joinStatus?.outputs.map(o=><div key={o.outputId} className="text-sm">
+              {o.outputId==="composition"?"Joined video":projectImgs.find(i=>i._id===o.outputId)?.name}
+              {" · "}{o.state} ({o.progress}%)
+            </div>)}
             <Progress value={displayedProgress} className="w-96" />
             {hasVideos && (
               <span className="text-xs text-muted-foreground">{displayedProgress}%</span>

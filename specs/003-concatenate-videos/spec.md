@@ -130,3 +130,6 @@ O editor usa a junção no pipeline do projeto e sabe o custo antes da confirma�
 - A composição é uma unidade de saída e uma operação de junção. Efeitos aplicados às fontes mantêm o custo por vídeo definido em COM-003.
 - A pré-visualização não consome operações de exportação. A quota e o modelo de perfil existentes no PictuRAS são a fonte dos limites efetivos.
 - Em caso de falha de uma fonte, não se publica uma composição parcial; saídas independentes concluídas podem ser conservadas.
+
+Implementation evidence for the existing criteria is tracked in [tasks.md](tasks.md)
+and [DA-20](../../docs/fase-3/decisoes.md).

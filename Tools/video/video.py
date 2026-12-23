@@ -10,7 +10,10 @@ if the worker dies midway, RabbitMQ redelivers it.
 """
 import datetime
 import json
+import math
 import os
+import shutil
+import tempfile
 import time
 import uuid
 
@@ -19,6 +22,7 @@ import pytz
 from pika.exchange_type import ExchangeType
 
 import utils.env as env
+from detection import DetectorUnavailable
 from effects import UnsupportedEffect
 from silence import analyze_timeline
 from video_processor import InvalidSpeed, InvalidTrim, InvalidVideo, process_video
@@ -36,6 +40,9 @@ CODES = {
     "invalid_trim": 2003,
     "invalid_video": 2004,
     "invalid_speed": 2005,
+    "anonymization_failed": 2006,
+    "anonymization_expired": 2007,
+    "anonymization_model": 2008,
 }
 
 
@@ -74,7 +81,7 @@ class VideoWorker:
         self._channel.basic_publish(exchange=EXCHANGE, routing_key=queue,
                                     body=json.dumps(msg))
 
-    def _reply_success(self, msg_id, started, output_uri, video_info):
+    def _reply_success(self, msg_id, started, output_uri, video_info, anonymization=None):
         output = {"type": video_info.get("output_type", "video"),
                   "imageURI": video_info.get("output_path", output_uri)}
         if output["type"] == "frames":
@@ -89,10 +96,11 @@ class VideoWorker:
                 "processingTime": (now() - started).total_seconds() * 1000,
                 "microservice": MICROSERVICE,
                 "video": video_info,
+                **({"anonymization": anonymization} if anonymization else {}),
             },
         })
 
-    def _reply_error(self, msg_id, started, code, message, input_uri):
+    def _reply_error(self, msg_id, started, code, message, input_uri, anonymization=None):
         self._publish(PROJECT_QUEUE, {
             "messageId": f"video-{uuid.uuid4()}",
             "correlationId": msg_id,
@@ -102,11 +110,12 @@ class VideoWorker:
                 "code": code,
                 "message": message,
                 "msg": message,  # the orchestrator reads error.msg
-                "details": {"inputFileURI": input_uri},
+                **({} if anonymization else {"details": {"inputFileURI": input_uri}}),
             },
             "metadata": {
                 "processingTime": (now() - started).total_seconds() * 1000,
                 "microservice": MICROSERVICE,
+                **({"anonymization": anonymization} if anonymization else {}),
             },
         })
 
@@ -124,6 +133,83 @@ class VideoWorker:
             "percent": percent,
         })
 
+    def _render_anonymization(self, msg_id, started, input_uri, output_uri,
+                              tools, preview, progress, deadline):
+        work = None
+        export = not preview and msg_id.startswith("anonymization-export-")
+
+        def check_deadline():
+            if time.time() * 1000 >= deadline:
+                raise TimeoutError("Video anonymization expired")
+
+        def report(percent):
+            check_deadline()
+            self._progress(progress, preview, percent)
+            if export:
+                self._publish(PROJECT_QUEUE, {
+                    "messageId": f"video-{uuid.uuid4()}",
+                    "correlationId": msg_id,
+                    "status": "progress",
+                    "percent": percent,
+                })
+
+        def report_stage(stage):
+            check_deadline()
+            self._publish(PROJECT_QUEUE, {
+                "messageId": f"video-{uuid.uuid4()}",
+                "correlationId": msg_id,
+                "status": "progress",
+                "anonymizationStage": stage,
+            })
+
+        try:
+            if isinstance(deadline, bool) or not isinstance(deadline, (int, float)) \
+                    or not math.isfinite(deadline) or deadline <= 0:
+                raise ValueError("Invalid anonymization deadline")
+            check_deadline()
+            output_dir = os.path.dirname(os.path.abspath(output_uri))
+            os.makedirs(output_dir, exist_ok=True)
+            work = tempfile.mkdtemp(prefix=".anonymize-", dir=output_dir)
+            # The projects service reads the worker's returned path from the
+            # shared volume. Keep the requested filename inside each job folder.
+            staged = os.path.join(work, os.path.basename(output_uri))
+            evaluation = (preview and os.environ.get("ANONYMIZATION_ASSISTED") != "1"
+                          and os.environ.get("ANONYMIZATION_EVALUATION_PREVIEW") == "1")
+            options = {"evaluation": True} if evaluation else {}
+            if export:
+                options["on_anonymization_stage"] = report_stage
+            result = process_video(input_uri, staged, tools, progress_cb=report,
+                                   preview=preview, **options)
+            check_deadline()
+            stage_result = result["anonymization"]
+            counts = stage_result["counts"]
+            requested = next(tool["params"]["classes"] for tool in tools
+                             if tool["procedure"] == "anonymize_video")
+            if (stage_result["partial"] != preview or set(counts) != set(requested)
+                    or any(type(count) is not int or count < 0 for count in counts.values())):
+                raise ValueError("Incomplete anonymization result")
+        except Exception as error:
+            if work is not None:
+                shutil.rmtree(work)
+            if isinstance(error, TimeoutError):
+                outcome, code, message = "expired", "anonymization_expired", "Video anonymization expired"
+            elif isinstance(error, DetectorUnavailable):
+                outcome, code, message = "failed", "anonymization_model", "Anonymization model unavailable"
+            else:
+                outcome, code, message = "failed", "anonymization_failed", "Video anonymization failed"
+            self._reply_error(msg_id, started, CODES[code], message, input_uri, {"outcome": outcome})
+            return
+
+        outcome = "preview" if preview else ("masked" if any(counts.values()) else "no_targets")
+        try:
+            evidence = {"outcome": outcome, "counts": counts}
+            if stage_result.get("models"):
+                evidence["models"] = stage_result["models"]
+            self._reply_success(msg_id, started, staged, result, evidence)
+        except Exception:
+            shutil.rmtree(work)
+            raise
+
     def callback(self, ch, method, properties, body):
         started = now()
         info = {}
@@ -131,7 +217,7 @@ class VideoWorker:
             info = json.loads(body.decode())
             msg_id = info["messageId"]
             params = info["parameters"]
-            input_uri = params["inputImageURI"]
+            input_uri = params.get("inputImageURI") if params.get("mode") == "composition" else params["inputImageURI"]
             mode = params.get("mode", "render")
             output_uri = None if mode == "silence_analysis" else params["outputImageURI"]
             tools = params.get("tools") or []
@@ -148,6 +234,44 @@ class VideoWorker:
         if info.get("procedure") != "video":
             self._reply_error(msg_id, started, CODES["wrong_procedure"],
                               "The procedure received does not fit into this tool", input_uri)
+        elif mode == "manual_review":
+            from manual_review import correct
+            try:
+                result = correct(input_uri, output_uri, params["masks"], params["deadlineMs"]/1000)
+                self._reply_success(msg_id, started, output_uri, result)
+            except Exception:
+                self._reply_error(msg_id, started, CODES["anonymization_failed"],
+                                  "Could not apply corrections", input_uri, {"outcome": "failed"})
+        elif mode == "composition":
+            from video_processor import process_composition
+            def report(percent):
+                self._publish(PROJECT_QUEUE, {"correlationId": msg_id, "status": "progress", "percent": percent})
+            try:
+                sent = datetime.datetime.fromisoformat(info["timestamp"])
+                result = process_composition(params, report)
+                output = {"type": result.get("output_type", "video"),
+                          "imageURI": result.get("output_path", output_uri),
+                          "uri": result.get("output_path", output_uri),
+                          "outputId": params["outputId"], "runId": params["runId"],
+                          "cancelToken": params["cancelToken"],
+                          "sourceIds": [s["sourceId"] for s in params["sources"]]}
+                if output["type"] == "frames":
+                    output["frames"] = result["frames"]
+                elif output["type"] == "video":
+                    output.update(durationMs=round(result["duration"]*1000), width=result["width"],
+                                  height=result["height"], videoCodec=result["video_codec"],
+                                  audioCodec=result["audio_codec"])
+                reply = {"status": "success", "output": output, "metadata": {
+                    "queueTime": max(0, (started - sent).total_seconds()*1000),
+                    "processingTime": (now()-started).total_seconds()*1000}}
+            except Exception as error:
+                stage = "expired" if isinstance(error, TimeoutError) else params.get("stage", "source_validation")
+                reply = {"status": "error", "error": {"code": "composition_failed", "stage": stage,
+                                                       "message": "Could not join clips"}}
+            self._publish(PROJECT_QUEUE, {**reply, "messageId": f"video-{uuid.uuid4()}", "correlationId": msg_id})
+        elif mode == "render" and any(tool.get("procedure") == "anonymize_video" for tool in tools):
+            self._render_anonymization(msg_id, started, input_uri, output_uri,
+                                       tools, preview, progress, params.get("deadlineMs"))
         else:
             try:
                 if params.get("deadlineMs", float("inf")) <= time.time() * 1000:

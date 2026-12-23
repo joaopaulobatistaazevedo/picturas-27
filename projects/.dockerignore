@@ -3,3 +3,10 @@ coverage/
 npm-debug.log*
 .env
 images/
+.git/
+Dockerfile*
+.dockerignore
+*.log*
+.env*
+dist/
+build/

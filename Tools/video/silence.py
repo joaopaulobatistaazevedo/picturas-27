@@ -277,3 +277,4 @@ def apply_cuts(source, destination, params, progress=None):
             or any(not math.isfinite(value) or abs(value - expected) > 0.5
                    for value in durations.values())):
         raise ProcessingError("Rendered cuts failed duration or synchronization checks")
+    return expected

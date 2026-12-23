@@ -32,6 +32,8 @@ export interface SingleProject {
   tools: ProjectToolResponse[];
   imgs: ProjectImage[];
   version: number;
+  anonymizationPreviewAvailable?: boolean;
+  anonymizationExportAvailable?: boolean;
 
 }
 export interface VideoInfo {
@@ -230,6 +232,8 @@ export const fetchProject = async (
     imgs: response.data.imgs,
     tools: response.data.tools,
     version: response.data.version,
+    anonymizationPreviewAvailable: response.data.anonymizationPreviewAvailable,
+    anonymizationExportAvailable: response.data.anonymizationExportAvailable,
   } as SingleProject;
 };
 
@@ -897,6 +901,13 @@ export const fetchProjectResults = async (
   };
 };
 
+export interface JoinStatus {
+  runId: string;
+  done: boolean;
+  state: string;
+  outputs: {outputId:string; sourceIds:string[]; state:string; progress:number; error?:{message:string}}[];
+}
+
 export const processProject = async ({
   uid,
   pid,
@@ -904,6 +915,7 @@ export const processProject = async ({
   ownerId,
   shareId,
   projectVersion,
+  runId, onProgress,
   runnerUserId,
 }: {
   uid: string;
@@ -912,6 +924,8 @@ export const processProject = async ({
   ownerId?: string;
   shareId?: string;
   projectVersion: number;
+  runId?: string;
+  onProgress?: (data:JoinStatus)=>void;
   runnerUserId: string;  
 }) => {
   try {
@@ -924,12 +938,26 @@ export const processProject = async ({
         headers: {
           Authorization: `Bearer ${token}`,
           "X-Project-Version": String(projectVersion),
+          "X-Run-Id": runId,
         },
       },
     );
 
     if (response.status !== 200 && response.status !== 201) {
       throw new Error("Failed to request project processing");
+    }
+
+    if (runId) {
+      let status = response.data as unknown as JoinStatus;
+      while (!status.done) {
+        onProgress?.(status);
+        await new Promise(resolve => setTimeout(resolve, 600));
+        status = (await api.get<JoinStatus>(`/projects/${pathUid}/${pid}/process${query}`, {
+          headers: { Authorization: `Bearer ${token}`, "X-Run-Id": runId },
+        })).data;
+      }
+      onProgress?.(status);
+      return {version: response.headers?.["x-project-version"], completed:true, join:status};
     }
 
     return {
@@ -1003,6 +1031,7 @@ export const cancelProjectProcess = async ({
   ownerId,
   shareId,
   projectVersion,
+  runId,
 }: {
   uid: string;
   pid: string;
@@ -1010,6 +1039,7 @@ export const cancelProjectProcess = async ({
   ownerId?: string;
   shareId?: string;
   projectVersion: number;
+  runId?: string;
 }) => {
   const query = buildQuery({ ownerId, shareId });
 
@@ -1019,6 +1049,7 @@ export const cancelProjectProcess = async ({
       headers: {
         Authorization: `Bearer ${token}`,
         "X-Project-Version": String(projectVersion),
+          "X-Run-Id": runId,
       },
     },
   );
@@ -1111,4 +1142,53 @@ export async function setProjectDirty({
   );
 
   return { newVersionHeader: resp.headers?.["x-project-version"] };
+}
+
+export type ManualMask = [number, number, number, number, number, number];
+export type ReviewAction = {action:"correct"; masks:ManualMask[]} | {action:"approve"; reviewed:true};
+export type AnonymizationExportState = {
+  deadline: string;
+  requestId: string;
+  done: boolean;
+  status: string;
+  results: Array<{
+    sourceId: string;
+    status: string;
+    progress: number;
+    warningSentAt?: string;
+    outputAvailable: boolean;
+    revision?: string;
+    masks?: ManualMask[];
+    duration?: number;
+    outcome?: string;
+    error?: string;
+  }>;
+};
+
+export function anonymizationExportClient({
+  uid, pid, ownerId, shareId, token, projectVersion,
+}: {
+  uid: string; pid: string; ownerId?: string; shareId?: string;
+  token: string; projectVersion: number;
+}) {
+  const base = `/projects/${pathUidFor(uid, ownerId, shareId)}/${pid}`;
+  const query = buildQuery({ ownerId, shareId });
+  const headers = { Authorization: `Bearer ${token}`, "X-Project-Version": String(projectVersion) };
+  const path = `${base}/anonymization-export`;
+  return {
+    draft: async (id:string, source:string, revision:string, signal:AbortSignal) =>
+      (await api.get<Blob>(`${path}/${id}/review/${source}/${revision}${query}`,
+        {headers, responseType:"blob", signal})).data,
+    decide: async (id:string, source:string, revision:string, action:ReviewAction) =>
+      (await api.post<AnonymizationExportState>(`${path}/${id}/review/${source}${query}`,
+        {revision, ...action}, {headers})).data,
+    plan: async () => (await api.get<{ confirmation: string; cost: number }>(path + query, { headers })).data,
+    start: async (requestId: string, confirmation: string) =>
+      (await api.post<AnonymizationExportState>(`${base}/process${query}`,
+        { anonymization: { requestId, confirmation } }, { headers })).data,
+    inspect: async (requestId: string, signal?: AbortSignal) =>
+      (await api.get<AnonymizationExportState>(`${path}/${requestId}${query}`, { headers, signal })).data,
+    cancel: async (requestId: string) =>
+      (await api.delete<AnonymizationExportState>(`${path}/${requestId}${query}`, { headers })).data,
+  };
 }

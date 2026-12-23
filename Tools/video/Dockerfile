@@ -6,6 +6,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+ENV ANONYMIZATION_MODEL_DIR=/models/anonymization
 
 COPY ./video/requirements.txt .
 COPY ./utils/requirements.txt ./utils/

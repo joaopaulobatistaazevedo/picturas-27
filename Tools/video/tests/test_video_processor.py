@@ -94,6 +94,148 @@ def test_mov_without_audio(silent_video, tmp_path):
     assert info["duration"] == pytest.approx(2, abs=0.15)
 
 
+@pytest.mark.parametrize("source_fixture", ["sample_video", "silent_video"])
+def test_anonymization_uses_current_frame_and_preserves_audio(
+        source_fixture, request, tmp_path, monkeypatch):
+    source = request.getfixturevalue(source_fixture)
+    original = probe(source, prefer_video_duration=True)
+
+    def detect(frame):
+        assert frame.size == (160, 120)
+        return [{"class": "faces", "score": 0.9, "box": [0, 0, 80, 60]}]
+
+    monkeypatch.setattr("anonymization.load_detector", lambda _: detect)
+    result = process_video(source, str(tmp_path / "masked.mp4"), [
+        {"procedure": "resize", "params": {"width": 160, "height": 120}},
+        {"procedure": "anonymize_video", "params": {
+            "classes": ["faces"], "method": "mosaic", "intensity": "high"}},
+        {"procedure": "resize", "params": {"width": 80, "height": 60}},
+    ])
+    assert (result["width"], result["height"]) == (80, 60)
+    assert result["has_audio"] == original["has_audio"]
+    assert result["duration"] == pytest.approx(original["duration"], abs=1 / original["fps"])
+    assert result["anonymization"]["counts"]["faces"] == result["frames"]
+
+
+def test_anonymization_detector_failure_keeps_previous_output(sample_video, tmp_path, monkeypatch):
+    from detection import DetectorUnavailable
+
+    def fail(_frame):
+        raise DetectorUnavailable("Model unavailable")
+
+    monkeypatch.setattr("anonymization.load_detector", lambda _: fail)
+    output = tmp_path / "existing.mp4"
+    output.write_bytes(b"previous output")
+    with pytest.raises(DetectorUnavailable):
+        process_video(sample_video, str(output), [
+            {"procedure": "anonymize_video", "params": {
+                "classes": ["faces"], "method": "gaussian", "intensity": "low"}}])
+    assert output.read_bytes() == b"previous output"
+    assert not (tmp_path / "existing.mp4.part.mp4").exists()
+
+
+def test_extraction_receives_masked_frames(sample_video, tmp_path, monkeypatch):
+    def detect(frame):
+        return [{"class": "faces", "score": 0.9, "box": [0, 0, *frame.size]}]
+
+    def mask(frame, box, *_):
+        frame.paste("black", tuple(box))
+
+    monkeypatch.setattr("anonymization.load_detector", lambda _: detect)
+    monkeypatch.setattr("anonymization.apply_mask", mask)
+    result = process_video(sample_video, str(tmp_path / "output.mp4"), [
+        {"procedure": "anonymize_video", "params": {
+            "classes": ["faces"], "method": "mosaic", "intensity": "high"}},
+        {"procedure": "extract_frames", "params": {"mode": "count", "count": 2, "format": "png"}},
+    ])
+    assert result["output_type"] == "frames"
+    assert len(result["frames"]) == 2
+    for frame in result["frames"]:
+        with Image.open(frame["file"]) as extracted:
+            assert mean(extracted.convert("RGB")) < 2
+
+
+def test_empty_anonymization_preview_is_partial(sample_video, tmp_path, monkeypatch):
+    monkeypatch.setattr("anonymization.load_detector", lambda _: lambda _frame: [])
+    result = process_video(sample_video, str(tmp_path / "preview.mp4"), [
+        {"procedure": "anonymize_video", "params": {
+            "classes": ["faces"], "method": "mosaic", "intensity": "high"}},
+    ], preview=True)
+    assert result["anonymization"] == {"counts": {"faces": 0}, "partial": True}
+    assert result["duration"] == pytest.approx(PREVIEW_SECONDS, abs=1 / result["fps"])
+
+
+@pytest.mark.parametrize("anonymize_first", [True, False])
+def test_anonymization_observes_trim_and_speed_order(
+        sample_video, tmp_path, monkeypatch, anonymize_first):
+    seen = []
+
+    def detect(frame):
+        seen.append(frame.size)
+        return []
+
+    monkeypatch.setattr("anonymization.load_detector", lambda _: detect)
+    anonymize = {"procedure": "anonymize_video", "params": {
+        "classes": ["faces"], "method": "mosaic", "intensity": "high"}}
+    temporal = [
+        {"procedure": "speed", "params": {"factor": 2}},
+        {"procedure": "trim", "params": {"start": 0.4, "end": 1.4}},
+    ]
+    tools = [anonymize, *temporal] if anonymize_first else [*temporal, anonymize]
+    result = process_video(sample_video, str(tmp_path / "ordered.mp4"), tools)
+    assert result["duration"] == pytest.approx(1, abs=1 / result["fps"])
+    assert result["has_audio"]
+    assert len(seen) == (100 if anonymize_first else 25)
+
+
+@pytest.mark.parametrize("anonymize_first", [True, False])
+def test_anonymization_observes_subtitle_order(
+        sample_video, tmp_path, monkeypatch, anonymize_first):
+    calls = []
+
+    def detect(_frame):
+        if "detection" not in calls:
+            calls.append("detection")
+        return []
+
+    def caption(source, target, _info, progress):
+        from shutil import copyfile
+        calls.append("subtitles")
+        copyfile(source, target)
+        progress(100)
+
+    monkeypatch.setattr("anonymization.load_detector", lambda _: detect)
+    monkeypatch.setattr("subtitles.caption_video", caption)
+    anonymize = {"procedure": "anonymize_video", "params": {
+        "classes": ["faces"], "method": "mosaic", "intensity": "high"}}
+    subtitles = {"procedure": "subtitles"}
+    tools = [anonymize, subtitles] if anonymize_first else [subtitles, anonymize]
+    result = process_video(sample_video, str(tmp_path / "ordered.mp4"), tools)
+    assert calls == (["detection", "subtitles"] if anonymize_first else ["subtitles", "detection"])
+    assert result["has_audio"]
+
+
+def test_anonymization_rejects_later_stage_that_removes_audio(
+        sample_video, tmp_path, monkeypatch):
+    from video_processor import ProcessingError
+
+    def caption(source, target, _info, _progress):
+        subprocess.run(["ffmpeg", "-v", "error", "-i", source, "-an", "-c:v", "copy", target], check=True)
+
+    monkeypatch.setattr("anonymization.load_detector", lambda _: lambda _frame: [])
+    monkeypatch.setattr("subtitles.caption_video", caption)
+    target = tmp_path / "out.mp4"
+    target.write_bytes(b"previous output")
+    with pytest.raises(ProcessingError, match="failed validation"):
+        process_video(sample_video, str(target), [
+            {"procedure": "anonymize_video", "params": {
+                "classes": ["faces"], "method": "mosaic", "intensity": "high"}},
+            {"procedure": "subtitles"},
+        ])
+    assert target.read_bytes() == b"previous output"
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["out.mp4", "sample.mp4"]
+
+
 # Trim cuts picture and audio on the same window
 def test_trim_cuts_video_and_audio(sample_video, tmp_path):
     out = str(tmp_path / "t.mp4")

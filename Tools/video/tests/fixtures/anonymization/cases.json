@@ -1,0 +1,31 @@
+{
+  "schema": "picturas-anonymization-fixture-v1",
+  "coordinate_space": "pixel_xyxy",
+  "fps": 30,
+  "frames": [
+    {"clip": "clip-a", "shot": "shot-1", "index": 0, "detections": [
+      {"class": "faces", "score": 0.64, "box": [20, 10, 48, 42]},
+      {"class": "plates", "score": 0.81, "box": [70, 50, 104, 62]}
+    ]},
+    {"clip": "clip-a", "shot": "shot-1", "index": 1, "detections": [
+      {"class": "faces", "score": 0.65, "box": [21, 10, 49, 42]},
+      {"class": "plates", "score": 0.86, "box": [71, 50, 105, 62]}
+    ]},
+    {"clip": "clip-a", "shot": "shot-1", "index": 2, "detections": [
+      {"class": "faces", "score": 0.73, "box": [22, 11, 50, 43]},
+      {"class": "plates", "score": 0.62, "box": [72, 50, 106, 62]}
+    ]},
+    {"clip": "clip-a", "shot": "shot-2", "index": 3, "detections": [
+      {"class": "faces", "score": 0.77, "box": [88, 14, 116, 46]}
+    ]},
+    {"clip": "clip-b", "shot": "shot-1", "index": 0, "detections": [
+      {"class": "plates", "score": 0.70, "box": [40, 60, 82, 74]}
+    ]}
+  ],
+  "annotations": [
+    {"clip": "clip-a", "shot": "shot-1", "class": "faces", "index": 1, "box": [21, 10, 49, 42]},
+    {"clip": "clip-a", "shot": "shot-1", "class": "plates", "index": 0, "box": [70, 50, 104, 62]},
+    {"clip": "clip-a", "shot": "shot-2", "class": "faces", "index": 3, "box": [88, 14, 116, 46]},
+    {"clip": "clip-b", "shot": "shot-1", "class": "plates", "index": 0, "box": [40, 60, 82, 74]}
+  ]
+}

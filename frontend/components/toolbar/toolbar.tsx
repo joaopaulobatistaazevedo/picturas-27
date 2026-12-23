@@ -36,6 +36,8 @@ import SpeedTool from "./speed-tool";
 import SilenceTool from "./silence-tool";
 import SubtitlesTool from "./subtitles-tool";
 import ExtractFramesTool from "./extract-frames-tool";
+import AnonymizeTool from "./anonymize-tool";
+import ConcatenateTool from "./concatenate-tool";
 import { isVideo } from "@/lib/projects";
 
 export function Toolbar() {
@@ -84,6 +86,9 @@ export function Toolbar() {
         <SpeedTool disabled={disabled} />
         <SilenceTool disabled={disabled} />
         {hasVideos && <SubtitlesTool disabled={disabled} />}
+        {hasVideos && (project.anonymizationPreviewAvailable || project.anonymizationExportAvailable) && session.user.type !== "anonymous"
+          && <AnonymizeTool disabled={disabled} />}
+        {hasVideos && session.user.type !== "anonymous" && <ConcatenateTool disabled={disabled} premium={session.user.type === "premium"} />}
         {hasVideos && <ExtractFramesTool disabled={disabled} />}
         {!hasVideos && (
           <>

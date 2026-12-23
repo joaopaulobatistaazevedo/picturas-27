@@ -84,6 +84,12 @@ export interface ExtractFramesParams {
   format: "png" | "jpeg";
 }
 
+export interface AnonymizeVideoParams {
+  classes: ("faces" | "plates")[];
+  method: "mosaic" | "gaussian";
+  intensity: "low" | "medium" | "high";
+}
+
 export type ToolParams =
   | BinarizationToolParams
   | BorderToolParams
@@ -97,6 +103,7 @@ export type ToolParams =
   | SpeedToolParams
   | ExpandAiParams
   | ExtractFramesParams
+  | AnonymizeVideoParams
   | object;
 
 export type ToolNames =
@@ -122,4 +129,6 @@ export type ToolNames =
   | "remove_silence"
   | "subtitles"
   | "extract_frames"
+  | "anonymize_video"
+  | "concatenate"
   | "project";

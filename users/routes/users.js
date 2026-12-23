@@ -8,6 +8,7 @@ const https = require("https");
 const auth = require("../auth/auth");
 const { requireInternalToken } = require("../auth/internal");
 const SilenceQuota = require("../models/silenceQuota");
+const { changeQuota } = require("../controllers/runQuota");
 const User = require("../controllers/user");   
 
 // lê as chaves/certificados locais (estes ficheiros EXISTEM no api-gateway-ms)
@@ -42,12 +43,25 @@ router.put("/internal/silence-quota/:user/:day/:request", requireInternalToken, 
       return res.sendStatus(204);
     }
     if (action === "complete") {
-      await SilenceQuota.updateOne(
-        { _id: key, "requests.id": request }, { $set: { "requests.$.completed": true } },
-      );
-      return res.sendStatus(204);
+      // Repeated settlement is successful, but an expired pending reservation
+      // must not become a completed analysis after its slot was reused.
+      if (await SilenceQuota.exists({ _id: key, requests: { $elemMatch: { id: request, completed: true } } })) {
+        return res.sendStatus(204);
+      }
+      const now = new Date();
+      const update = await SilenceQuota.updateOne({ _id: key, requests: { $elemMatch: {
+        id: request, completed: false, expiresAt: { $gt: now },
+      } } }, { $set: { "requests.$.completed": true } });
+      if (update.modifiedCount || await SilenceQuota.exists({
+        _id: key, requests: { $elemMatch: { id: request, completed: true } },
+      })) return res.sendStatus(204);
+      return res.sendStatus(409);
     }
     const now = new Date();
+    const requestedExpiry = req.body.deadline === undefined
+      ? new Date(+now + 15 * 60 * 1000) : new Date(req.body.deadline);
+    if (!Number.isFinite(requestedExpiry.getTime()) || requestedExpiry <= now
+        || requestedExpiry > new Date(+now + 60 * 60 * 1000)) return res.sendStatus(422);
     if (day !== now.toISOString().slice(0, 10)) return res.sendStatus(409);
     try {
       await SilenceQuota.updateOne({ _id: key }, { $setOnInsert: { requests: [] } }, { upsert: true });
@@ -61,7 +75,7 @@ router.put("/internal/silence-quota/:user/:day/:request", requireInternalToken, 
         input: "$requests", as: "entry",
         cond: { $or: ["$$entry.completed", { $gt: ["$$entry.expiresAt", now] }] },
       } } }, 15] },
-    }, { $push: { requests: { id: request, completed: false, expiresAt: new Date(+now + 15 * 60 * 1000) } } });
+    }, { $push: { requests: { id: request, completed: false, expiresAt: requestedExpiry } } });
     if (update.modifiedCount || await SilenceQuota.exists({ _id: key, "requests.id": request })) {
       return res.sendStatus(204);
     }
@@ -108,14 +122,53 @@ function getRemainingOperations(user) {
 }
 
 
-function check_process(user, op, op_num) {
-  if (op_num == 0) return true;
+router.put("/internal/run-quota/:user/:day/:request", requireInternalToken, async (req, res, next) => {
+  const { user, day, request: id } = req.params;
+  const { action } = req.body;
+  if (!/^[a-f0-9]{24}$/i.test(user) || !/^\d{4}-\d{2}-\d{2}$/.test(day)
+    || !/^[a-z0-9-]{1,80}$/i.test(id)) return res.sendStatus(422);
+  const date = new Date(day + "T00:00:00Z");
+  if (!Number.isFinite(+date) || date.toISOString().slice(0, 10) !== day) return res.sendStatus(422);
+  const request = { id, day, action };
+  const validSource = source => typeof source === "string" && /^[a-f0-9]{24}$/i.test(source);
+  if (action === "reserve") {
+    const { units } = req.body;
+    const deadline = new Date(req.body.deadline);
+    if (!Array.isArray(units) || units.length < 1 || units.length > 1000
+      || units.some(unit => !unit || !validSource(unit.source) || !Number.isSafeInteger(unit.cost)
+         || unit.cost < 1 || unit.cost > 1000)
+      || new Set(units.map(unit => unit.source)).size !== units.length
+      || !Number.isFinite(+deadline) || +deadline > Date.now() + 60 * 60_000) return res.sendStatus(422);
+    request.units = units.map(({ source, cost }) => ({ source, cost })).sort((a, b) => a.source.localeCompare(b.source));
+    request.deadline = deadline;
+  } else if (action === "settle") {
+    const { source, used } = req.body;
+    if (!validSource(source) || !Number.isSafeInteger(used) || used < 0) return res.sendStatus(422);
+    Object.assign(request, { source, used });
+  } else {
+    return res.sendStatus(422);
+  }
+  try {
+    return res.json(await changeQuota(user, request, Number(max_free_daily_op)));
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ message: error.message });
+    return next(error);
+  }
+});
 
-  return (
-    user.type == "premium" ||
-    (user.type == "free" && max_free_daily_op - op.processed >= op_num) ||
-    (user.type == "anonymous" && op_num == 0)
-  );
+async function legacyQuota(req, res, action, noQuotaStatus, successStatus) {
+  const cost = Number(req.params.advanced_tools);
+  if (!Number.isSafeInteger(cost) || cost < 0 || (action === "refund" && cost === 0)) {
+    return res.status(400).jsonp("Invalid operations number");
+  }
+  try {
+    await changeQuota(req.params.user, { day: new Date().toISOString().slice(0, 10), action, cost },
+      Number(max_free_daily_op));
+    return successStatus === 204 ? res.sendStatus(204) : res.status(successStatus).jsonp(true);
+  } catch (error) {
+    if (error.status === 403) return res.status(noQuotaStatus).jsonp("No more daily_operations available");
+    return res.status(error.status === 404 ? 404 : 701).jsonp("Error updating user's operations");
+  }
 }
 
 // Get list of all users
@@ -172,50 +225,7 @@ router.get("/:user/type/", function (req, res, next) {
 });
 
 // Test if we can process a project based on the number of advanced tools
-router.get("/:user/process/:advanced_tools", async function (req, res, next) {
-  try {
-    const user = await User.getOne(req.params.user);
-
-    if (!user) {
-      return res.status(404).jsonp("Error acquiring user's information.");
-    }
-
-    const op_num = parseInt(req.params.advanced_tools, 10) || 0;
-
-    const { year, month, day } = get_cur_date();
-    const process_date = new Date(year, month, day);
-
-    // procurar operações de hoje
-    let op =
-      user.operations.find((o) => o.day.getTime() === process_date.getTime()) ||
-      { day: process_date, processed: 0 };
-
-    // verificar se pode processar
-    const can_process = check_process(user, op, op_num);
-
-    if (!can_process) {
-      // aqui é o caso de ficar sem operações
-      return res.status(701).jsonp("No more daily_operations available");
-    }
-
-    // se pode processar, reservar as operações
-    op.processed += op_num;
-
-    // remover registo antigo de hoje (se existir) e voltar a pôr atualizado
-    user.operations = user.operations.filter(
-      (o) => o.day.getTime() !== process_date.getTime(),
-    );
-    user.operations.push(op);
-
-    await User.update(req.params.user, user);
-
-    return res.status(200).jsonp(true);
-  } catch (err) {
-    console.error("Error in GET /:user/process/:advanced_tools:", err);
-    return res.status(701).jsonp("Error acquiring user's information.");
-  }
-});
-
+router.get("/:user/process/:advanced_tools", (req, res) => legacyQuota(req, res, "legacy", 701, 200));
 
 // Create a new user
 router.post("/", function (req, res, next) {
@@ -279,6 +289,7 @@ router.post("/:email/login", function (req, res, next) {
 router.put("/:user", function (req, res, next) {
   User.getOne(req.params.user)
     .then((user) => {
+      delete user.operations;
       user.name = req.body.name || user.name;
       user.email = req.body.email || user.email;
       user.type = req.body.type || user.type;
@@ -303,105 +314,9 @@ router.put("/:user", function (req, res, next) {
 });
 
 // Update number of advanced tools used
-router.put("/:user/process/:advanced_tools", function (req, res, next) {
-  User.getOne(req.params.user)
-    .then((user) => {
-      const date = get_cur_date();
-      const process_date = new Date(date.year, date.month, date.day);
-      const op_num = parseInt(req.params.advanced_tools);
+router.put("/:user/process/:advanced_tools", (req, res) => legacyQuota(req, res, "legacy", 799, 204));
 
-      let op = {};
-      let rem_prev_op = false;
-
-      if (
-        user.operations.filter(
-          (o) => o.day.getTime() === process_date.getTime(),
-        ).length > 0
-      ) {
-        op = user.operations.filter(
-          (o) => o.day.getTime() === process_date.getTime(),
-        )[0];
-        rem_prev_op = true;
-      } else {
-        op = {
-          day: process_date,
-          processed: 0,
-        };
-      }
-
-      let can_process = check_process(user, op, op_num);
-
-      if (!can_process) {
-        res.status(799).jsonp("Cannot perform desired operation");
-        return;
-      }
-
-      if (rem_prev_op) user.operations.remove(op);
-
-      let new_op = {
-        day: op.day,
-        processed: op.processed + op_num,
-      };
-
-      user.operations.push(new_op);
-
-      User.update(req.params.user, user)
-        .then((_) => res.sendStatus(204))
-        .catch((_) =>
-          res.status(704).jsonp(`Error updating user's information`),
-        );
-    })
-    .catch((_) => res.status(701).jsonp(`Error acquiring user's information.`));
-});
-
-// Refund de operações quando um processamento é cancelado
-router.post("/:user/process/refund/:advanced_tools", async function (req, res) {
-  try {
-    const user = await User.getOne(req.params.user);
-    const op_num = parseInt(req.params.advanced_tools, 10);
-
-    if (!Number.isFinite(op_num) || op_num <= 0) {
-      return res.status(400).jsonp("Invalid operations number");
-    }
-
-    // premium não precisa de refund (não tem limite diário)
-    if (user.type === "premium") {
-      return res.status(200).jsonp(true);
-    }
-
-    const { year, month, day } = get_cur_date();
-    const process_date = new Date(year, month, day);
-
-    // procurar operações de hoje
-    const opToday = user.operations.find(
-      (o) => o.day.getTime() === process_date.getTime(),
-    );
-
-    // se não havia registo para hoje, não há nada para devolver
-    if (!opToday) {
-      return res.status(200).jsonp(true);
-    }
-
-    // tirar as operações gastas, sem ir abaixo de 0
-    opToday.processed = Math.max(0, opToday.processed - op_num);
-
-    // recriar o array de operações sem o registo antigo de hoje
-    user.operations = user.operations.filter(
-      (o) => o.day.getTime() !== process_date.getTime(),
-    );
-
-    // se ainda sobrar algo processado hoje, voltamos a inserir
-    if (opToday.processed > 0) {
-      user.operations.push(opToday);
-    }
-
-    await User.update(req.params.user, user);
-    return res.status(200).jsonp(true);
-  } catch (err) {
-    console.error("Error refunding operations:", err);
-    return res.status(701).jsonp("Error acquiring user's information.");
-  }
-});
+router.post("/:user/process/refund/:advanced_tools", (req, res) => legacyQuota(req, res, "refund", 701, 200));
 
 // Delete a user + all related data (projects, daily ops, etc.)
 router.delete("/:user", async function (req, res, next) {

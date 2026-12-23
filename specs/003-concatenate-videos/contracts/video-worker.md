@@ -67,3 +67,8 @@ For all-muted sources, `audioCodec` is absent/null and the output has no audio s
 - Before success, the worker verifies stream presence, codec, frame dimensions, total duration (within one output frame), audio/video drift (≤40 ms), output size and profile limits.
 - A repeated `messageId` does not publish a second output. A stale `cancelToken` produces an ignored/cancelled response without modifying published data.
 - Existing legacy video jobs remain accepted and retain their current response contract.
+
+The internal request also carries the output path (`outputImageURI`), profile
+limits, `preview`, and `deadlineMs`. The current correlation ID is
+`join-<runId>:<outputId>:<step>`. Successful replies echo the run ID, token and
+ordered sources. `imageURI` aliases `uri` for the shared frame and result adapters.

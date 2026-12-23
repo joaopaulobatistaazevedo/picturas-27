@@ -715,3 +715,56 @@ Please do **not** commit `node_modules/`, generated images, database dumps or ne
 ---
 
 **PictuRAS** — Empowering creativity through intelligent image editing.
+
+### Assisted video anonymization (UC-F3-02)
+
+Disabled by default. For local academic testing, install the two external
+[ONNX models](Tools/video/models/README.md) with the documented hashes and
+set the model path, enable flag and shared quota token in .env. Rebuild the
+services as shown below. Confirm weight licensing before wider deployment.
+
+Select **Anonymize video**, choose faces, plates or both and save. **Apply**
+opens the cost estimate. Start the review and watch each private draft.
+Detection can miss small, distant or obscured targets. Pause the video, set
+the time interval in seconds and drag a rectangle using **Draw mask**.
+Apply corrections, watch the new version and confirm it before publication.
+With no automatic or manual masks the anonymization charge is refunded.
+The default 900-second timeout includes review. Joining and assisted review
+currently require separate runs.
+
+### Join videos (UC-F3-03)
+
+Set the same non-empty `INTERNAL_QUOTA_TOKEN` for `projects` and `users` in
+your local `.env`. Generate a random value once, for example with
+`openssl rand -hex 32`. Keep it out of source control. The default join timeout
+is 900 seconds. Set `COMPOSITION_TIMEOUT_SECONDS` between 1 and 3600 to change it.
+
+```bash
+docker compose up -d --build users projects api_gateway video_tool frontend
+docker compose restart nginx
+```
+
+Open a project in carousel edit mode and choose **Join videos**. Select 2–5
+clips on Free or 2–20 on Premium. Use the arrows to change the order. The first
+edited clip sets the canvas and frame rate. Review duration and operation count,
+then use **Save** or **Preview**. Preview saves the selection and uses no export
+quota. **Apply** exports the project. Remove a clip from the selection before
+deleting it. Use **Default** to remove a saved join.
+
+The default limits per source and joined video are 60 s, 100 MB and 1920×1080
+on Free, and 600 s, 1024 MB and 3840×2160 on Premium. MP4, MOV and WebM inputs
+must contain supported video. The worker preserves aspect ratio with black
+bars and produces H.264 MP4 with continuous AAC if any input has sound.
+Put trim, speed and silence removal before the join. Common effects after it
+run once on the joined video. Frame extraction stays last. Other media with
+applicable edits produce independent outputs.
+
+One join costs one operation, plus effects per input and per edited output.
+If the selection changes, reopen the tool and confirm it again. A failed
+output releases its reservation. Previous and independently completed results
+remain available. Clients retrying the same request must reuse its
+`X-Run-Id`. A fresh Apply starts a new paid request. The projects service
+reconciles expired jobs and interrupted settlements every minute. Check
+`docker compose logs projects video_tool users` for failed jobs. See the
+[Compose checks](specs/003-concatenate-videos/quickstart.md) and
+[test results](specs/003-concatenate-videos/tasks.md).

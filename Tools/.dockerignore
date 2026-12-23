@@ -1,5 +1,15 @@
 **/__pycache__/
 **/.pytest_cache/
 **/.venv/
+**/node_modules/
+**/.git/
 **/*.py[cod]
-**/.env
+**/.env*
+**/coverage/
+**/*.log*
+video/models/*.onnx
+video/models/*.onnx.data
+Dockerfile*
+.dockerignore
+dist/
+build/

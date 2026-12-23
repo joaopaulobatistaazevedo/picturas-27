@@ -229,14 +229,14 @@ export const useProcessProject = (
   const resultsKey = ["projectResults", uid, pid, token, ownerId, shareId];
 
   return useMutation({
-    mutationFn: (args: { projectVersion: number }) =>
+    mutationFn: (args: { projectVersion: number; runId?:string; onProgress?: (data:import("@/lib/projects").JoinStatus)=>void }) =>
       processProject({
         uid: shareId ? (ownerId ?? uid) : uid,  
         pid,
         token,
         ownerId,
         shareId,
-        projectVersion: args.projectVersion,
+        runId: args.runId, onProgress: args.onProgress, projectVersion: args.projectVersion,
         runnerUserId: uid,
       }),
 
@@ -435,8 +435,8 @@ export const useCancelProjectProcess = (
   const projectKey = ["project", uid, pid, token, ownerId, shareId];
 
   return useMutation({
-    mutationFn: (args: { projectVersion: number }) =>
-      cancelProjectProcess({ uid, pid, token, ownerId, shareId, projectVersion: args.projectVersion }),
+    mutationFn: (args: { projectVersion: number; runId?:string; onProgress?: (data:import("@/lib/projects").JoinStatus)=>void }) =>
+      cancelProjectProcess({ uid, pid, token, ownerId, shareId, runId: args.runId, projectVersion: args.projectVersion }),
 
     onSuccess: (newVersionHeader) => {
       bumpProjectVersion(qc, projectKey, newVersionHeader);

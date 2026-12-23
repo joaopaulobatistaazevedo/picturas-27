@@ -21,7 +21,7 @@ from fractions import Fraction
 
 from PIL import Image
 
-from effects import SUPPORTED, UnsupportedEffect, apply_frame_effects
+from effects import SUPPORTED, TIME_EFFECTS, UnsupportedEffect, apply_frame_effects
 
 # Preview: only the first seconds
 PREVIEW_SECONDS = float(os.getenv("VIDEO_PREVIEW_SECONDS", "3"))
@@ -151,6 +151,12 @@ def atempo_chain(factor: float) -> str:
 
 
 def validate_tools(tools: list) -> None:
+    anonymizers = [tool for tool in tools if tool.get("procedure") == "anonymize_video"]
+    if anonymizers:
+        from anonymization import AnonymizationError, validate_options
+        if len(anonymizers) != 1:
+            raise AnonymizationError("Only one video anonymization tool is allowed")
+        validate_options(anonymizers[0].get("params"))
     extractors = [i for i, tool in enumerate(tools) if tool.get("procedure") == "extract_frames"]
     if extractors:
         from frame_extraction import InvalidExtraction, validate_params
@@ -158,14 +164,26 @@ def validate_tools(tools: list) -> None:
             raise InvalidExtraction("Frame extraction must appear once, at the end of the pipeline")
         validate_params(tools[-1].get("params", {}))
     for tool in tools:
-        if tool.get("procedure") not in SUPPORTED | {"subtitles", "extract_frames", "remove_silence"}:
+        if tool.get("procedure") not in SUPPORTED | {"subtitles", "extract_frames", "remove_silence",
+                                                     "anonymize_video"}:
             raise UnsupportedEffect(
                 f"Effect '{tool.get('procedure')}' is not available for video"
             )
 
 
+def verify_anonymization_video(output, source, expected_duration):
+    verified = probe(output, prefer_video_duration=True)
+    if (verified["video_codec"] != "h264"
+            or "mp4" not in verified["format_name"].split(",")
+            or verified["has_audio"] != source["has_audio"]
+            or (source["has_audio"] and verified["audio_codec"] != "aac")
+            or abs(verified["duration"] - expected_duration) > 1 / source["fps"] + 1e-6):
+        raise ProcessingError("Anonymization output failed validation")
+    return verified
+
+
 def _process_video(input_path: str, output_path: str, tools: list,
-                  progress_cb=None, preview: bool = False) -> dict:
+                  progress_cb=None, preview: bool = False, anonymization=None) -> dict:
     """Applies `tools` (ordered) to the video at `input_path` and writes MP4 to `output_path`.
 
     `progress_cb(percent: int)` is called as frames are processed.
@@ -184,6 +202,16 @@ def _process_video(input_path: str, output_path: str, tools: list,
     w, h = info["width"], info["height"]
     frame_bytes = w * h * 3
     expected_frames = max(1, round(duration / speed * info["fps"]))
+    stage = None
+    stage_index = next((index for index, tool in enumerate(tools)
+                        if tool["procedure"] == "anonymize_video"), None)
+    if stage_index is not None:
+        from anonymization import AnonymizationStage
+        if anonymization and anonymization.get("on_stage"):
+            anonymization["on_stage"]("started")
+        stage = AnonymizationStage(tools[stage_index]["params"], info["fps"],
+                                  evaluation=bool(anonymization and anonymization.get("evaluation")))
+        before, after = tools[:stage_index], tools[stage_index + 1:]
 
     # rescale timestamps by the speed factor, then resample to the original frame rate
     # (frames are dropped when speeding up and duplicated when slowing down)
@@ -209,7 +237,11 @@ def _process_video(input_path: str, output_path: str, tools: list,
             if len(raw) < frame_bytes:
                 break
             frame = Image.frombytes("RGB", (w, h), raw)
-            out = apply_frame_effects(frame, tools)
+            if stage is None:
+                out = apply_frame_effects(frame, tools)
+            else:
+                current = apply_frame_effects(frame, before)
+                out = apply_frame_effects(stage.apply(current, frames), after)
 
             if encoder is None:
                 encoder = _start_encoder(input_path, tmp_out, out.size, info,
@@ -231,7 +263,17 @@ def _process_video(input_path: str, output_path: str, tools: list,
         if encoder.wait() != 0:
             raise ProcessingError(_read(enc_err) or "Failed to encode the video")
 
+        if anonymization and anonymization["validate_output"]:
+            verify_anonymization_video(tmp_out, info, duration / speed)
         os.replace(tmp_out, output_path)
+        if stage is not None and anonymization is not None:
+            anonymization.update(counts=stage.counts)
+            models = {target: getattr(detector, "model_hash", None)
+                      for target, detector in stage.detectors.items()}
+            if all(models.values()):
+                anonymization["models"] = models
+            if anonymization.get("on_stage"):
+                anonymization["on_stage"]("finished")
     except BaseException:
         for p in (decoder, encoder):
             if p and p.poll() is None:
@@ -284,7 +326,22 @@ def _read(f) -> str:
 
 
 def process_video(input_path: str, output_path: str, tools: list,
-                  progress_cb=None, preview: bool = False) -> dict:
+                  progress_cb=None, preview: bool = False, *, evaluation: bool = False,
+                  on_anonymization_stage=None) -> dict:
+    if evaluation and not preview:
+        raise ValueError("Evaluation models are available for previews only")
+    anonymization = {"evaluation": evaluation, "on_stage": on_anonymization_stage,
+                     "validate_output": any(tool.get("procedure") == "anonymize_video" for tool in tools)}
+    result = _run_pipeline(input_path, output_path, tools, progress_cb, preview, anonymization)
+    anonymization.pop("evaluation")
+    anonymization.pop("on_stage")
+    anonymization.pop("validate_output")
+    if anonymization:
+        result["anonymization"] = {**anonymization, "partial": preview}
+    return result
+
+
+def _run_pipeline(input_path, output_path, tools, progress_cb, preview, anonymization):
     """Run caption stages in order, keeping the existing fast path for other tools.
 
     Captioning is a video-to-video effect. Effects after it act on the captioned
@@ -306,10 +363,12 @@ def process_video(input_path: str, output_path: str, tools: list,
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="frame-source-", dir=target.parent) as work:
             edited = str(Path(work) / "edited.mp4")
-            # Sampling spans the complete edited timeline, including in preview.
-            info = process_video(input_path, edited, tools[:-1],
+            # Ordinary contact sheets sample the whole timeline. Anonymization
+            # previews only expose samples from the preview excerpt.
+            info = _run_pipeline(input_path, edited, tools[:-1],
                                  lambda pct: progress_cb(int(pct * 0.7)) if progress_cb else None,
-                                 preview=False)
+                                 preview and any(t["procedure"] == "anonymize_video"
+                                                 for t in tools[:-1]), anonymization)
             return extract_frames(edited, output_path, info, tools[-1].get("params", {}),
                                   lambda pct: progress_cb(70 + int(pct * 0.3)) if progress_cb else None,
                                   preview=preview)
@@ -334,35 +393,50 @@ def process_video(input_path: str, output_path: str, tools: list,
                 progress_cb(0)
             if silence_index:
                 source = str(Path(work) / "prefix.mp4")
-                process_video(input_path, source, tools[:silence_index], progress(0, stage_start))
+                _run_pipeline(input_path, source, tools[:silence_index],
+                              progress(0, stage_start), False, anonymization)
             edited = str(Path(work) / "edited.mp4")
-            apply_cuts(source, edited, tools[silence_index].get("params", {}),
-                       progress(stage_start, stage_end))
+            expected = apply_cuts(source, edited, tools[silence_index].get("params", {}),
+                                  progress(stage_start, stage_end))
+            if anonymization["validate_output"]:
+                verify_anonymization_video(edited, probe(source, prefer_video_duration=True), expected)
             if suffix or preview:
-                return process_video(edited, output_path, suffix, progress(stage_end, 100), preview)
+                return _run_pipeline(edited, output_path, suffix, progress(stage_end, 100),
+                                     preview, anonymization)
             result = probe(edited)
             result["frames"] = round(result["duration"] * result["fps"])
             os.replace(edited, target)
         if progress_cb:
             progress_cb(100)
         return result
-    if not any(t.get("procedure") == "subtitles" for t in tools):
-        return _process_video(input_path, output_path, tools, progress_cb, preview)
-
-    from subtitles import caption_video
-
+    ordered_timeline = any(tool["procedure"] == "anonymize_video" for tool in tools)
     stages, pending = [], []
+    seen_speed = seen_anonymization = False
     for tool in tools:
-        if tool.get("procedure") == "subtitles":
+        procedure = tool["procedure"]
+        if procedure == "subtitles":
             # Normalize the first input to MP4/H.264 even when captioning is a no-op.
             if pending or not stages:
                 stages.append(pending)
                 pending = []
             stages.append(None)
+            seen_speed = seen_anonymization = False
         else:
+            # Each decode applies trims before speed and frame effects. Start a
+            # new stage when that would change the order around anonymization.
+            if ordered_timeline and (
+                    (seen_anonymization and procedure in TIME_EFFECTS)
+                    or (seen_speed and procedure == "trim")):
+                stages.append(pending)
+                pending = []
+                seen_speed = seen_anonymization = False
             pending.append(tool)
+            seen_speed = seen_speed or procedure == "speed"
+            seen_anonymization = seen_anonymization or procedure == "anonymize_video"
     if pending:
         stages.append(pending)
+    if not stages or (len(stages) == 1 and stages[0] is not None):
+        return _process_video(input_path, output_path, tools, progress_cb, preview, anonymization)
 
     # A preview is the first seconds of the final timeline. Cutting the initial
     # input before a later trim/speed would discard needed frames or produce the
@@ -378,7 +452,7 @@ def process_video(input_path: str, output_path: str, tools: list,
 
     target = Path(output_path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="captions-", dir=target.parent) as work:
+    with tempfile.TemporaryDirectory(prefix="video-stages-", dir=target.parent) as work:
         current = input_path
         for index, stage in enumerate(stages):
             next_path = str(Path(work) / f"stage-{index}.mp4")
@@ -389,10 +463,16 @@ def process_video(input_path: str, output_path: str, tools: list,
 
             progress(0)
             if stage is None:
-                caption_video(current, next_path, probe(current), progress)
+                from subtitles import caption_video
+
+                source_info = probe(current, prefer_video_duration=anonymization["validate_output"])
+                caption_video(current, next_path, source_info, progress)
+                if anonymization["validate_output"]:
+                    verify_anonymization_video(next_path, source_info, source_info["duration"])
             else:
                 _process_video(current, next_path, stage, progress,
-                               preview=preview and index == preview_stage)
+                               preview=preview and index == preview_stage,
+                               anonymization=anonymization)
             current = next_path
         result = probe(current)
         result["frames"] = round(result["duration"] * result["fps"])
@@ -400,3 +480,8 @@ def process_video(input_path: str, output_path: str, tools: list,
     if progress_cb:
         progress_cb(100)
     return result
+
+
+def process_composition(params, progress_cb):
+    from concatenate import compose
+    return compose(params, progress_cb)

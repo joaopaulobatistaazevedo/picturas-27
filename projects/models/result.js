@@ -4,6 +4,7 @@ const resultSchema = new mongoose.Schema({
   type: { type: String, required: true },
   file_name: { type: String, required: true },
   img_key: { type: String, required: true },
+  runId: String, outputId: String, sourceIds: { type: [String], default: undefined },
   img_id: { type: mongoose.Schema.Types.ObjectId, required: true },
   project_id: { type: mongoose.Schema.Types.ObjectId, required: true },
   user_id: { type: mongoose.Schema.Types.ObjectId, required: true },

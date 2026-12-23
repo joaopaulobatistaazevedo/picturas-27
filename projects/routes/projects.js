@@ -65,6 +65,7 @@ const {
   unsupportedVideoTools,
   videoOps,
   validateFrameExtraction,
+  validateAnonymizationTools,
   insertPipelineTool,
 } = require("../utils/video");
 const { persistFrameResults } = require("../utils/frameResults");
@@ -88,7 +89,41 @@ const users_ms = "https://users:10001/";
 const SilenceAnalysis = require("../models/silenceAnalysis");
 const { receiveAnalysis, reconcileAnalyses } = require("./silence");
 const { validateSilenceTools } = require("../utils/review");
-const { updateSilenceQuota } = require("../utils/quota");
+const { requireAccount, updateSilenceQuota } = require("../utils/quota");
+const composition = require("./composition");
+async function joinRequest(res, status, action) {
+  try { return res.status(status).json(await action()); }
+  catch(e) {
+    console.error("Composition request failed", e.status || e.code);
+    return res.status(e.status || 503).json({message:e.status ? e.message : "Could not process joined video"});
+  }
+}
+const join = require("../utils/concatenation");
+async function confirmJoin(project, tools, profile, res, confirm) {
+  try {
+    const data = join.plan({imgs:project.imgs, version:project.version, tools}, profile, confirm);
+    if (confirm) {
+      const dir = await fs.promises.mkdtemp(path.join(require("os").tmpdir(), "join-check-"));
+      try {
+        for (const id of data.outputs[0].sourceIds) {
+          const item = project.imgs.find(i=>String(i._id)===id);
+          await require("../utils/videoSource").downloadSource(project.user_id,project._id,item,path.join(dir,id),profile);
+        }
+      } finally { await fs.promises.rm(dir,{recursive:true,force:true}); }
+    }
+    return true;
+  } catch (e) {
+    res.status(e.status || 422).json({message:e.status ? e.message : "Could not verify the selected clips"});
+    return false;
+  }
+}
+const anonymization = require("./anonymization");
+const anonymizationExport = require("./anonymizationExport");
+const { exportPlan } = require("../utils/anonymizationExport");
+
+function needsAnonymization(project) {
+  return project.tools.some((tool) => tool.procedure === "anonymize_video");
+}
 
 const enforcePresenceLimit = require("../middleware/enforcePresenceLimit");
 
@@ -182,14 +217,31 @@ function process_msg() {
     let runnerIdSafe = null;
     let ownerIdSafe = null;
     let isSilenceReply = false;
+    let isAnonymizationPreview = false;
+    let isAnonymizationExport = false;
 
     try {
       const msg_content = JSON.parse(msg.content.toString());
       const msg_id = msg_content.correlationId;
       isSilenceReply = typeof msg_id === "string" && msg_id.startsWith("silence-analysis-");
+      isAnonymizationPreview = typeof msg_id === "string" && msg_id.startsWith(anonymization.prefix);
+      isAnonymizationExport = [msg_id, msg_content.messageId]
+        .some(id => typeof id === "string" && id.startsWith(anonymizationExport.prefix));
 
+      if ([msg_id,msg_content.messageId].some(id=>typeof id==="string" && id.startsWith(composition.prefix))) {
+        await composition.receive(msg_content);
+        return;
+      }
       if (isSilenceReply) {
         await receiveAnalysis(msg_content);
+        return;
+      }
+      if (isAnonymizationPreview) {
+        await anonymization.receivePreview(msg_content);
+        return;
+      }
+      if (isAnonymizationExport) {
+        await anonymizationExport.receive(msg_content);
         return;
       }
 
@@ -536,7 +588,7 @@ if (/preview/.test(msg_id) && isLast) {
         params
       );
     } catch (err) {
-      if (isSilenceReply) throw err;
+      if (isSilenceReply || isAnonymizationPreview || isAnonymizationExport) throw err;
       console.error("[process_msg] error:", err);
 
       const target = runnerIdSafe || ownerIdSafe;
@@ -556,6 +608,7 @@ if (/preview/.test(msg_id) && isLast) {
 async function deleteProjectAndResources(userId, projectId) {
   const project = await Project.getOne(userId, projectId);
 
+  await composition.discard(userId,projectId);
   // apagar imagens
   const previous_img = JSON.parse(JSON.stringify(project["imgs"]));
   for (let img of previous_img) {
@@ -719,12 +772,14 @@ router.get("/share/:shareId/project", requireAuth,async (req, res) => {
       imgs: [],
       permission: link.permission,
       version: project.version, 
+      anonymizationPreviewAvailable: anonymization.previewEnabled(),
+      anonymizationExportAvailable: anonymizationExport.exportEnabled(),
 
     };
 
     // tentar usar resultados mais recentes
     const committed = project.committedToken || 0;
-    const results = await Result.getAllByToken(project.user_id, project._id, committed);
+    const results = await Result.getVisible(project, committed);
     const imageResults = results.filter((r) => r.type !== "text");
 
     if (imageResults.length > 0) {
@@ -888,6 +943,8 @@ router.get("/:user/:project", checkSharePermission, async (req, res, next) => {
         tools: project.tools,
         imgs: [],
         version: project.version,
+        anonymizationPreviewAvailable: anonymization.previewEnabled(),
+        anonymizationExportAvailable: anonymizationExport.exportEnabled(),
       };
 
       for (let img of project.imgs) {
@@ -988,8 +1045,10 @@ router.get("/:user/:project/process", checkSharePermission, (req, res, next) => 
     .then(async (_) => {
       const zip = new JSZip();
       const project = await Project.getOne(req.params.user, req.params.project);
+      if (req.headers["x-run-id"]) return joinRequest(res,200,()=>
+        composition.inspect(project,getCallerId(req),req.headers["x-run-id"]));
       const committed = project.committedToken || 0;
-      const results = await Result.getAllByToken(req.params.user, req.params.project, committed);
+      const results = await Result.getVisible(project, committed);
 
       const result_path = `/../images/users/${req.params.user}/projects/${req.params.project}/tmp`;
 
@@ -1047,7 +1106,7 @@ router.get("/:user/:project/process/url", checkSharePermission, async (req, res)
     const project = await Project.getOne(req.params.user, req.params.project);
     const committed = project.committedToken || 0;
 
-    const results = await Result.getAllByToken(req.params.user, req.params.project, committed);
+    const results = await Result.getVisible(project, committed);
 
     const ans = { imgs: [], texts: [] };
     for (const r of results) {
@@ -1104,7 +1163,11 @@ router.post("/:user/:project/preview/:img", checkSharePermission, requireEditPer
 
       const pipelineError = validateFrameExtraction(project.tools);
       if (pipelineError) return res.status(400).jsonp(pipelineError);
+      const anonymizationError = validateAnonymizationTools(project.tools);
+      if (anonymizationError) return res.status(422).json({ message: anonymizationError });
 
+      if (project.tools.some(join.isJoin)) return requireAccount(req,res,()=>joinRequest(res,201,()=>
+        composition.start(project,req.account,uuidv4(),true)));
       const previewImg = project.imgs.filter((i) => i._id == req.params.img)[0];
       const silenceError = await validateSilenceTools(project, project.tools);
       if (silenceError) return res.status(422).json({ message: silenceError });
@@ -1112,6 +1175,18 @@ router.post("/:user/:project/preview/:img", checkSharePermission, requireEditPer
         return res.status(404).jsonp("No image with such id.");
       }
       const previewIsVideo = isVideoMedia(previewImg);
+      if (previewIsVideo && needsAnonymization(project)) {
+        return requireAccount(req, res, async () => {
+          try {
+            const runId = await anonymization.startPreview(project, previewImg, req.account);
+            return res.status(201).json({ runId, partial: true });
+          } catch (error) {
+            return res.status(error.status || 503).json({
+              message: error.status ? error.message : "Could not start anonymization preview",
+            });
+          }
+        });
+      }
 
       if (previewIsVideo) {
         const bad = unsupportedVideoTools(project);
@@ -1422,7 +1497,8 @@ router.post("/:user/:project/tool", checkSharePermission, requireEditPermission,
 
   let required_types = ["free", "premium"];
 
-  if (!advanced_tools.includes(req.body.procedure) && req.body.procedure !== "remove_silence")
+  if (!advanced_tools.includes(req.body.procedure) && req.body.procedure !== "remove_silence"
+      && req.body.procedure !== "anonymize_video" && req.body.procedure !== "concatenate")
     required_types.push("anonymous");
 
   const callerId = getCallerId(req);
@@ -1440,8 +1516,11 @@ router.post("/:user/:project/tool", checkSharePermission, requireEditPermission,
         .then(async (project) => {
           const tool = { procedure: req.body.procedure, params: req.body.params };
           const tools = insertPipelineTool(project.tools, tool);
+          if (tools.some(join.isJoin) && !await confirmJoin(project, tools, resp.data.type, res, join.isJoin(tool))) return;
           const pipelineError = validateFrameExtraction(tools);
           if (pipelineError) return res.status(400).jsonp(pipelineError);
+          const anonymizationError = validateAnonymizationTools(tools);
+          if (anonymizationError) return res.status(422).json({ message: anonymizationError });
           if (tool.procedure === "remove_silence") {
             const error = await validateSilenceTools(project, tools, String(callerId));
             if (error) return res.status(422).json({ message: error });
@@ -1479,6 +1558,7 @@ router.post("/:user/:project/tool", checkSharePermission, requireEditPermission,
             },
           });
 
+          if (join.isJoin(tool)) return res.status(201).json(updated.tools.find(join.isJoin));
           return res.sendStatus(204);
         })
         .catch(() => res.status(501).jsonp(`Error acquiring user's project`));
@@ -1498,8 +1578,18 @@ router.post(
       .then(async (project) => {
         if (!Array.isArray(req.body)) return res.status(400).jsonp("Tools must be an array");
         const tools = req.body.map((tool, position) => ({ ...tool, position }));
+        if (tools.some(join.isJoin) || project.tools.some(join.isJoin)) {
+          const original = project.tools.find(join.isJoin);
+          const target = tools.find(join.isJoin);
+          if (!original || !target) return res.status(400).json({message:"Use the join editor to change clips"});
+          target.params = original.params;
+          const profile = (await axios.get(users_ms + getCallerId(req) + "/type", {httpsAgent})).data.type;
+          if (!await confirmJoin(project, tools, profile, res, false)) return;
+        }
         const pipelineError = validateFrameExtraction(tools);
         if (pipelineError) return res.status(400).jsonp(pipelineError);
+        const anonymizationError = validateAnonymizationTools(tools);
+        if (anonymizationError) return res.status(422).json({ message: anonymizationError });
         project.tools = tools;
 
         const updated = await Project.updateIfVersion(
@@ -1539,6 +1629,50 @@ router.post(
 );
 
 // Process a specific project
+const anonymizationRoute = "/:user/:project/anonymization-export";
+const exportAccess = [checkSharePermission, requireEditPermission, requireAccount, enforcePresenceLimit];
+
+function exportRequest(handler) {
+  return async (req, res) => {
+    try {
+      const project = await Project.getOne(req.params.user, req.params.project);
+      if (!project) return res.sendStatus(404);
+      return res.json(await handler(req, project));
+    } catch (error) {
+      return res.status(error.status || 503).json({
+        message: error.status ? error.message : "Could not complete the export request",
+      });
+    }
+  };
+}
+
+const reviewRoute = anonymizationRoute + "/:requestId/review/:sourceId";
+router.get(reviewRoute + "/:revision", ...exportAccess, async (req, res) => {
+  try {
+    const { user, project, requestId, sourceId, revision } = req.params;
+    const current = await Project.getOne(user, project);
+    if (!current) return res.sendStatus(404);
+    const file = await anonymizationExport.draft(current, req.account, requestId, sourceId, revision);
+    res.set("Cache-Control", "private, no-store");
+    return res.sendFile(file, { dotfiles: "allow" }, error => {
+      if (error && !res.headersSent) res.sendStatus(410);
+    });
+  } catch (error) {
+    return res.sendStatus(error.status || 503);
+  }
+});
+router.post(reviewRoute, ...exportAccess, exportRequest((req, project) =>
+  anonymizationExport.decide(project, req.account, req.params.requestId, req.params.sourceId, req.body)));
+
+router.get(anonymizationRoute, ...exportAccess, exportRequest((req, project) => {
+  const { confirmation, cost, units } = exportPlan(project, req.account.type);
+  return { confirmation, cost, units };
+}));
+router.get(anonymizationRoute + "/:requestId", ...exportAccess,
+  exportRequest((req, project) => anonymizationExport.inspect(project, req.account, req.params.requestId)));
+router.delete(anonymizationRoute + "/:requestId", ...exportAccess,
+  exportRequest((req, project) => anonymizationExport.cancel(project, req.account, req.params.requestId)));
+
 router.post("/:user/:project/process", checkSharePermission, requireEditPermission, enforcePresenceLimit, requireProjectVersion, (req, res) => {
   const ownerId = req.params.user;
   const runnerUserId = getCallerId(req); // <-- agora pode vir do body
@@ -1552,11 +1686,12 @@ router.post("/:user/:project/process", checkSharePermission, requireEditPermissi
 
   Project.getOne(ownerId, req.params.project)
     .then(async (project) => {
-      try {
-
-      } catch (_) {
-        res.status(400).jsonp("Error deleting previous results");
-        return;
+      // Replay remains bound to the original caller even if the editor
+      // removed the join or replaced the pipeline after accepting the run.
+      const requestId = req.headers["x-run-id"];
+      if (requestId && !project.tools.some(join.isJoin)) {
+        return requireAccount(req, res, () => joinRequest(res, 201, () =>
+          composition.inspect(project, req.account._id, requestId)));
       }
 
       if (project.tools.length == 0) {
@@ -1566,9 +1701,32 @@ router.post("/:user/:project/process", checkSharePermission, requireEditPermissi
 
       const pipelineError = validateFrameExtraction(project.tools);
       if (pipelineError) return res.status(400).jsonp(pipelineError);
+      const anonymizationError = validateAnonymizationTools(project.tools);
+      if (anonymizationError) return res.status(422).json({ message: anonymizationError });
 
       // Video
       const hasVideos = project.imgs.some(isVideoMedia);
+      if (project.tools.some(join.isJoin)) return requireAccount(req,res,()=>joinRequest(res,201,()=>
+        composition.start(project,req.account,req.headers["x-run-id"])));
+      if (hasVideos && needsAnonymization(project)) {
+        return requireAccount(req, res, async () => {
+          try {
+            if (!anonymizationExport.exportEnabled()) {
+              return res.status(503).json({ message: "Video anonymization export is unavailable until models pass evaluation" });
+            }
+            if (!req.body.anonymization) {
+              return res.status(428).json({ message: "Review and confirm the export in the Anonymize video tool" });
+            }
+            const { requestId, confirmation } = req.body.anonymization || {};
+            const result = await anonymizationExport.start(project, req.account, requestId, confirmation, validateSilenceTools);
+            return res.status(201).json(result);
+          } catch (error) {
+            return res.status(error.status || 503).json({
+              message: error.status ? error.message : "Could not start anonymization export",
+            });
+          }
+        });
+      }
       const silenceError = await validateSilenceTools(project, project.tools);
       if (silenceError) return res.status(422).json({ message: silenceError });
       if (hasVideos) {
@@ -1894,6 +2052,12 @@ router.put(
 
           const pipelineError = validateFrameExtraction(project.tools);
           if (pipelineError) return res.status(400).jsonp(pipelineError);
+          const anonymizationError = validateAnonymizationTools(project.tools);
+          if (anonymizationError) return res.status(422).json({ message: anonymizationError });
+          if (join.isJoin(prev_tool)) {
+            const profile = (await axios.get(users_ms + getCallerId(req) + "/type", {httpsAgent})).data.type;
+            if (!await confirmJoin(project, project.tools, profile, res, true)) return;
+          }
           if (prev_tool.procedure === "remove_silence") {
             const error = await validateSilenceTools(project, project.tools, String(getCallerId(req)));
             if (error) return res.status(422).json({ message: error });
@@ -1949,6 +2113,7 @@ router.delete( "/:user/:project", checkSharePermission, requireEditPermission, e
       const fresh = await Project.getOne(req.params.user, req.params.project);
       return res.status(409).jsonp({ message: "Project version conflict", serverVersion: fresh?.version ?? null });
     }
+    await composition.discard(req.params.user,req.params.project);
     return res.sendStatus(204);
   }
 );
@@ -1979,7 +2144,26 @@ router.delete("/:user/:project/img/:img", checkSharePermission, requireEditPermi
   Project.getOne(req.params.user, req.params.project)
     .then(async (project) => {
       try {
+        if (join.referenced(project, req.params.img)) return res.status(409).json({message:"Remove this clip from the join first"});
         const img = project["imgs"].filter((i) => i._id == req.params.img)[0];
+
+        if (!img) return res.status(404).json({message:"Media not found"});
+        // Commit the version guard before deleting any media from storage.
+        project["imgs"].remove(img);
+        const updated = await Project.updateIfVersion(
+          req.params.user,
+          req.params.project,
+          project,
+          req.expectedVersion
+        );
+
+        if (!updated) {
+          const fresh = await Project.getOne(req.params.user, req.params.project);
+          return res.status(409).jsonp({
+            message: "Project version conflict",
+            serverVersion: fresh?.version ?? null,
+          });
+        }
 
         await delete_image(
           req.params.user,
@@ -1987,7 +2171,7 @@ router.delete("/:user/:project/img/:img", checkSharePermission, requireEditPermi
           "src",
           img.og_img_key
         );
-        project["imgs"].remove(img);
+
 
         const results = await Result.getOne(
           req.params.user,
@@ -2027,21 +2211,6 @@ router.delete("/:user/:project/img/:img", checkSharePermission, requireEditPermi
             previews.project_id,
             previews.img_id
           );
-        }
-
-        const updated = await Project.updateIfVersion(
-          req.params.user,
-          req.params.project,
-          project,
-          req.expectedVersion
-        );
-
-        if (!updated) {
-          const fresh = await Project.getOne(req.params.user, req.params.project);
-          return res.status(409).jsonp({
-            message: "Project version conflict",
-            serverVersion: fresh?.version ?? null,
-          });
         }
 
         res.set("X-Project-Version", String(updated.version));
@@ -2252,6 +2421,7 @@ router.post(
         });
       }
 
+      await composition.discard(ownerId,projectId);
       res.set("X-Project-Version", String(updated.version));
 
       send_msg_project_op({
@@ -2291,6 +2461,10 @@ router.delete(
       if (!project) return res.status(404).jsonp("Project not found");
 
       const callerId = getCallerId(req);
+      if (req.headers["x-run-id"] || project.tools.some(join.isJoin)) {
+        return requireAccount(req,res,()=>joinRequest(res,204,()=>
+          composition.cancel(project,req.account._id,req.headers["x-run-id"])));
+      }
       const adv_ops = project.pendingAdvancedOps || 0;
 
       const cancelTok = project.activeToken || 0;
@@ -2757,4 +2931,4 @@ router.post(
   }
 );
 
-module.exports = { router, process_msg };
+module.exports = { router, process_msg, reconcileAnalyses };

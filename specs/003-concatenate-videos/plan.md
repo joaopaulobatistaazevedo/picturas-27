@@ -100,3 +100,14 @@ specs/003-concatenate-videos/
 ## Complexity Tracking
 
 No constitution gates fail. The additional output identity is required because current `Process` and `Result` are keyed to a single `img_id`, while a composition has multiple sources and must be committed independently from other outputs. Compatibility for legacy single-source records is part of the design, not an optional migration.
+
+### Implementation notes (DA-20)
+
+The embedded outputs in `CompositionRun` are the publication boundary. Reuse
+the existing `users` run quota ledger and its atomic revision checks. Each
+billable output has a disjoint first source ID within the run. The job carries
+an explicit output ID and ordered source list. A single FFmpeg filter graph
+normalizes the streams, pads silence and joins them before H.264/AAC encoding.
+Round cumulative frame boundaries to avoid drift across many short clips.
+The legacy process download stays a ZIP. A request with `X-Run-Id` returns JSON
+status through the same URL. See [the decision log](../../docs/fase-3/decisoes.md).

@@ -37,6 +37,10 @@ function matchesTimeline(project, analysis) {
     && analysis.prefix === makeToolsFingerprint(analysisPrefix(project, analysis.video));
 }
 
+function matchesOptions(params, analysis) {
+  return params.options === undefined || isDeepStrictEqual(analysis.options, params.options);
+}
+
 function validateSelection(params, duration) {
   if (!Array.isArray(params.cuts) || !params.cuts.length || params.cuts.length > 2000) {
     return "Select between 1 and 2000 cuts";
@@ -85,7 +89,7 @@ async function validateSilenceTools(project, tools, onlyVideo) {
     if (!analysis || !matchesTimeline({ imgs: project.imgs, tools }, analysis)) {
       return "The video timeline changed. Analyze its pauses again.";
     }
-    if (params.options !== undefined && !isDeepStrictEqual(analysis.options, params.options)) {
+    if (!matchesOptions(params, analysis)) {
       return "Analysis settings changed. Analyze the video again.";
     }
     const error = validateSelection(params, analysis.result.durationMs);
@@ -94,4 +98,5 @@ async function validateSilenceTools(project, tools, onlyVideo) {
   return null;
 }
 
-module.exports = { normalizeOptions, analysisPrefix, matchesTimeline, validateSelection, validateSilenceTools };
+module.exports = { normalizeOptions, analysisPrefix, matchesTimeline, matchesOptions,
+  validateSelection, validateSilenceTools };

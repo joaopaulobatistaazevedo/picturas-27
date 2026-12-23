@@ -282,9 +282,10 @@ router.get(
     axios
       .get(projectsURL + `${ownerId}/${req.params.project}/process`, {
         httpsAgent,
-        responseType: "arraybuffer",
+        responseType: req.headers["x-run-id"] ? "json" : "arraybuffer",
         params: req.query.share ? { share: req.query.share } : undefined,
         headers: {
+          "X-Run-Id": req.headers["x-run-id"],
           Authorization: req.headers["authorization"],
           "X-Caller-Id": callerId,
         },
@@ -305,7 +306,8 @@ router.delete("/:user/:project/process", auth.checkToken, (req, res) => {
       httpsAgent,
       params: req.query.share ? { share: req.query.share } : undefined,
       headers: {
-        Authorization: req.headers["authorization"],
+        "X-Run-Id": req.headers["x-run-id"],
+          Authorization: req.headers["authorization"],
         "X-Project-Version": req.headers["x-project-version"],
         "X-Caller-Id": callerId,
       },
@@ -533,6 +535,45 @@ router.post(silenceRoute, auth.checkToken, forwardSilenceAnalysis);
 router.delete(silenceRoute + "/:analysis", auth.checkToken, forwardSilenceAnalysis);
 router.get(silenceRoute + "/:analysis", auth.checkToken, forwardSilenceAnalysis);
 
+const anonymizationRoute = "/:user/:project/anonymization-export";
+async function forwardAnonymization(req, res) {
+  const ownerId = req.query.owner || req.params.user;
+  const callerId = req.authUserId || req.params.user;
+  let suffix = req.params.requestId ? "/" + encodeURIComponent(req.params.requestId) : "";
+  if (req.params.sourceId) suffix += "/review/" + encodeURIComponent(req.params.sourceId);
+  if (req.params.revision) suffix += "/" + encodeURIComponent(req.params.revision);
+  try {
+    const response = await axios({
+      method: req.method,
+      ...(req.method === "POST" ? {data:req.body} : {}),
+      ...(req.params.revision ? {responseType:"stream"} : {}),
+      url: projectsURL + `${ownerId}/${req.params.project}/anonymization-export${suffix}`,
+      httpsAgent,
+      params: req.query.share ? { share: req.query.share } : undefined,
+      headers: { Authorization: req.headers.authorization, "X-Caller-Id": callerId },
+    });
+    if (req.params.revision) {
+      res.set("Cache-Control", "private, no-store");
+      res.type("video/mp4");
+      response.data.on("error", () => res.destroy());
+      res.on("close", () => response.data.destroy());
+      return response.data.pipe(res);
+    }
+    return res.status(response.status).json(response.data);
+  } catch (error) {
+    if (req.params.revision) {
+      error.response?.data?.destroy?.();
+      return res.sendStatus(error.response?.status || 503);
+    }
+    return forwardAxiosError(res, error, "Anonymization export request failed");
+  }
+}
+router.get(anonymizationRoute + "/:requestId/review/:sourceId/:revision", auth.checkToken, forwardAnonymization);
+router.post(anonymizationRoute + "/:requestId/review/:sourceId", auth.checkToken, forwardAnonymization);
+router.get(anonymizationRoute, auth.checkToken, forwardAnonymization);
+router.get(anonymizationRoute + "/:requestId", auth.checkToken, forwardAnonymization);
+router.delete(anonymizationRoute + "/:requestId", auth.checkToken, forwardAnonymization);
+
 router.post("/:user/:project/tool", auth.checkToken, function (req, res, next) {
   const ownerId = req.query.owner || req.params.user;
   const callerId = req.authUserId || req.params.user;
@@ -621,7 +662,8 @@ router.post(
           params: req.query.share ? { share: req.query.share } : undefined,
 
           headers: {
-            Authorization: req.headers["authorization"],
+            "X-Run-Id": req.headers["x-run-id"],
+          Authorization: req.headers["authorization"],
             "X-Project-Version": req.headers["x-project-version"],
             "X-Caller-Id": callerId,
             "X-Op-Id": req.headers["x-op-id"],

@@ -6,6 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { v4: uuidv4 } = require("uuid");
+const { normalizeAnonymizationTool } = require("./anonymization");
 
 // Accepted input containers and codecs
 const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm"];
@@ -15,10 +16,10 @@ const ALLOWED_VIDEO_CODECS = ["h264", "hevc", "vp8", "vp9", "av1", "mpeg4"];
 // Effects the video worker can apply
 const VIDEO_TOOLS = [
   "brightness", "contrast", "saturation", "rotate", "resize",
-  "binarization", "cut", "border", "trim", "speed", "subtitles", "extract_frames", "remove_silence",
+  "binarization", "cut", "border", "trim", "speed", "subtitles", "extract_frames", "remove_silence", "anonymize_video", "concatenate",
 ];
 // Effects that only exist for video (images ignore them)
-const VIDEO_ONLY_TOOLS = ["trim", "speed", "subtitles", "extract_frames", "remove_silence"];
+const VIDEO_ONLY_TOOLS = ["trim", "speed", "subtitles", "extract_frames", "remove_silence", "anonymize_video", "concatenate"];
 
 // Effects that belong to the video they were defined on (params.imgId),
 // because their values only make sense for that video
@@ -91,14 +92,14 @@ async function probeVideoBuffer(buffer, originalname) {
   }
 }
 
-async function probeVideoFile(filePath) {
+async function probeVideoFile(filePath, preferVideoDuration = false) {
   const data = await ffprobe(filePath);
   const streams = data.streams || [];
   const video = streams.find((s) => s.codec_type === "video");
   const audio = streams.find((s) => s.codec_type === "audio");
   if (!video) throw new Error("The file has no video stream");
 
-  const duration = parseFloat((data.format || {}).duration || video.duration || "0");
+  const duration = parseFloat((preferVideoDuration && video.duration) || (data.format || {}).duration || video.duration || "0");
   const [n, d] = String(video.avg_frame_rate || video.r_frame_rate || "0/1").split("/");
   const fps = parseFloat(d) ? parseFloat(n) / parseFloat(d) : 0;
 
@@ -187,6 +188,27 @@ function unsupportedVideoTools(project) {
     .filter((p) => !VIDEO_TOOLS.includes(p));
 }
 
+function validateAnonymizationTools(tools) {
+  const stages = (tools || []).filter((tool) => tool.procedure === "anonymize_video");
+  if (stages.length > 1) return "Only one video anonymization tool is allowed";
+  if (!stages.length) return null;
+  try {
+    stages.forEach(normalizeAnonymizationTool);
+  } catch (error) {
+    return error.message;
+  }
+  if (tools.some((tool) => tool !== stages[0] && tool.position === stages[0].position)) {
+    return "Video anonymization must have a unique pipeline position";
+  }
+  const ordered = [...(tools || [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  const anonymizeIndex = ordered.findIndex((tool) => tool.procedure === "anonymize_video");
+  const extractionIndex = ordered.findIndex((tool) => tool.procedure === "extract_frames");
+  if (anonymizeIndex >= 0 && extractionIndex >= 0 && anonymizeIndex > extractionIndex) {
+    return "Video anonymization must run before frame extraction";
+  }
+  return null;
+}
+
 // Extraction changes the output from video to images, so it must be terminal.
 function validateFrameExtraction(tools) {
   const ordered = [...(tools || [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
@@ -237,6 +259,7 @@ module.exports = {
   imageTools,
   videoPipeline,
   unsupportedVideoTools,
+  validateAnonymizationTools,
   videoOps,
   validateFrameExtraction,
   insertPipelineTool,

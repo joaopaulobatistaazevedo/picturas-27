@@ -4,6 +4,7 @@ import {
   ProjectImage,
   SingleProject,
   ProjectToolResponse,
+  anonymizationExportClient,
 } from "@/lib/projects";
 import {
   createContext,
@@ -11,9 +12,11 @@ import {
   useState,
   useEffect,
   useRef,
+  useMemo,
 } from "react";
 import { useSession } from "@/providers/session-provider";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
 import { useSetProjectDirty } from "@/lib/mutations/projects";
 import { useToast } from "@/hooks/use-toast";
 import { useGetSocket } from "@/lib/queries/projects";
@@ -351,4 +354,53 @@ export function useCanEditProject() {
     throw new Error("useCanEditProject() must be used within a ProjectProvider");
   }
   return context.canEdit;
+}
+
+export function useAnonymizationExport() {
+  const project = useProjectInfo();
+  const session = useSession();
+  const search = useSearchParams();
+  const ownerId = search.get("owner") ?? session.user._id;
+  const shareId = search.get("share") ?? undefined;
+  const client = useMemo(() => anonymizationExportClient({
+    uid: session.user._id, pid: project._id, ownerId, shareId, token: session.token,
+    projectVersion: project.version,
+  }), [session.user._id, session.token, project._id, project.version, ownerId, shareId]);
+  const storageKey = `picturas:anonymization:${session.user._id}:${project._id}`;
+  const [requestId, setRequestId] = useState("");
+  const cache = useQueryClient();
+  useEffect(() => { setRequestId(sessionStorage.getItem(storageKey) ?? ""); }, [storageKey]);
+  const queryKey = ["anonymizationExport", project._id, requestId, session.user._id];
+  const query = useQuery({
+    queryKey,
+    enabled: Boolean(requestId && project.anonymizationExportAvailable),
+    queryFn: ({ signal }) => client.inspect(requestId, signal),
+    refetchInterval: query => query.state.data?.done ? false : 1500,
+    retry: false,
+  });
+  const lastResult = query.data?.results.filter(item => item.outputAvailable).map(item => item.sourceId).join(",");
+  useEffect(() => {
+    if (lastResult) void cache.invalidateQueries({ queryKey: ["projectResults", session.user._id, project._id] });
+  }, [lastResult, cache, session.user._id, project._id]);
+
+  return {
+    plan: client.plan,
+    draft: client.draft,
+    async decide(source:string, revision:string, action:import("@/lib/projects").ReviewAction) {
+      const updated = await client.decide(requestId, source, revision, action);
+      cache.setQueryData(queryKey,updated);
+      await cache.invalidateQueries({queryKey:["projectResults",session.user._id,project._id]});
+    },
+    async start(id: string, confirmation: string) {
+      const state = await client.start(id, confirmation);
+      sessionStorage.setItem(storageKey, id);
+      cache.setQueryData(["anonymizationExport", project._id, id, session.user._id], state);
+      setRequestId(id);
+    },
+    async cancel() {
+      const state = await client.cancel(requestId);
+      cache.setQueryData(queryKey, state);
+    },
+    state: query.data,
+  };
 }

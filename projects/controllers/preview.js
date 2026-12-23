@@ -32,3 +32,5 @@ module.exports.delete = (user_id, project_id, img_id) => {
     img_id: img_id,
   });
 };
+
+module.exports.deleteById = (id) => Preview.deleteOne({ _id: id }).exec();

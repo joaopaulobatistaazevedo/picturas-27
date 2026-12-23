@@ -198,6 +198,15 @@ possam ser revistas sem perder o histórico.
 - **Consequências e riscos:** A funcionalidade permanece não aprovada para exportação. Os tempos destas triagens não são o benchmark de aceitação de 20 s/720p/30 fps com as duas classes; não permitem concluir BLUR-008.
 - **Evidência/seguimento:** Métricas, hashes, ambiente e ressalvas em [research.md](../../specs/002-anonymize-video/research.md). Prosseguir apenas com modelos/licenças e dados de validação adequados; não relaxar os critérios de cobertura.
 
+## DA-20 — Integrar a composição com a quota e os resultados existentes
+
+- **Data** 2026-12-23. **Âmbito** UC-F3-03, REQ-F3-CONCAT-001–007 e REQ-F3-COM-001–005.
+- **Contexto** O lote pode produzir uma composição, fotogramas e saídas independentes. As ferramentas anteriores já fornecem quota por execução e transferência ZIP.
+- **Opções e motivos** Criar uma coleção de reservas exigiria coordenar duas contagens diárias. Reutilizou-se a reserva atómica de `users` com uma unidade por saída paga, identificada pela primeira fonte disjunta dentro da execução. Guardar as saídas no documento da execução permite registar o lote antes do envio e publicar por transição condicional. Registos soltos exigiriam uma barreira de publicação adicional.
+- **Normalização** A cópia direta de streams exige formatos idênticos. Codificar e arredondar cada segmento isoladamente pode acumular erros. O grafo FFmpeg normaliza cada fonte, arredonda fronteiras cumulativas e codifica a composição uma vez. Os efeitos anteriores e posteriores podem exigir passagens adicionais. O pico de recursos cresce com o número de entradas.
+- **Compatibilidade** A consulta GET com `X-Run-Id` devolve estado JSON. Sem esse cabeçalho mantém o ZIP para os clientes existentes. A pré-visualização usa o plano guardado e armazenamento isolado. O custo é uma junção mais os efeitos de cada entrada e os efeitos da composição uma vez. O cancelamento impede publicação tardia. Uma liquidação já iniciada é reconciliada pela mesma identidade para evitar débitos ambíguos.
+- **Evidência** DA-01 e DA-07 correspondem aos testes de seleção, confirmação e preview. DA-02 cobre a fila e os ensaios FFmpeg. DA-03 conserva a revisão prévia de cortes. DA-04 mantém o bloqueio de anonimização sem modelos aprovados. DA-05 e DA-06 correspondem a quota, idempotência, publicação parcial e expiração. Ver [ensaios](../../specs/003-concatenate-videos/tasks.md) e [relatório](relatorio-uc-f3-03.md).
+
 ## DA-21 — Avaliar deteção conjunta, tamanho dos alvos e seguimento em oclusões
 
 - **Data** 2026-12-23. **Âmbito** UC-F3-02, REQ-F3-BLUR-002/003/006/008.

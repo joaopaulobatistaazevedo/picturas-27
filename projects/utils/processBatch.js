@@ -12,3 +12,6 @@ async function dispatchProcessBatch(jobs, { create, remove, send }) {
 }
 
 module.exports = { dispatchProcessBatch };
+
+module.exports.resultSources = record => record.sourceIds?.length
+  ? record.sourceIds.map(String) : [String(record.img_id)];

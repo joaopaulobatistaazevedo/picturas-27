@@ -194,3 +194,14 @@ cd Tools/video && python3 -m venv .venv && .venv/bin/pip install -r requirements
   reached"); `projects` maps that case to 403 before replying.
 - Image/video handling is branched in the orchestrator, PIL effects are duplicated in
   `Tools/video/effects.py`, and there is a single `video_tool` with no replicas.
+
+### Ordered video composition
+
+- UC-F3-03 uses one `concatenate` stage. Check `projects/utils/concatenation.js`
+  for grouping and `projects/routes/composition.js` for conditional publication.
+  Keep the ordered source fingerprints server-generated. Apply clip edits before
+  joining and terminal extraction after joining.
+- Use the existing `users` run quota ledger and the shared `INTERNAL_QUOTA_TOKEN`.
+  Preserve ZIP downloads without `X-Run-Id` and JSON status with it. Run the
+  [composition checks](specs/003-concatenate-videos/quickstart.md) after changing
+  the worker, result selection or quota handling.

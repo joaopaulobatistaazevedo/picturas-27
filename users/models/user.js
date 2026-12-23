@@ -34,6 +34,8 @@ const userSchema = new mongoose.Schema({
     required: true,
   },
   operations: { type: [daySchema], required: true, default: [] },
+  quotaRevision: { type: Number, select: false },
+  runReservations: { type: [mongoose.Schema.Types.Mixed], select: false, default: undefined },
 });
 
 // Virtual "email" para aceder ao valor desencriptado

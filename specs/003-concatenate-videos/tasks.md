@@ -10,16 +10,16 @@
 
 **Purpose**: Provide deterministic media fixtures for unit, integration and end-to-end scenarios.
 
-- [ ] T001 [P] Create deterministic clip fixture generation for varied resolution, frame rate and audio presence in `specs/003-concatenate-videos/tests/fixtures.py`.
+- [X] T001 [P] Create deterministic clip fixture generation for varied resolution, frame rate and audio presence in `specs/003-concatenate-videos/tests/fixtures.py`.
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
 **Purpose**: Define output identity, state and source grouping used by all three user stories.
 
-- [ ] T002 [P] Add model tests for composition run identity, terminal states, output identity and one-time quota settlement in `projects/tests/composition-run.test.js`.
-- [ ] T003 Implement `CompositionRun` with `CompositionRun.runId`, `CompositionRun.projectId`, `CompositionRun.ownerId`, `CompositionRun.runnerId`, `CompositionRun.projectVersion`, `CompositionRun.planFingerprint`, `CompositionRun.state`, `CompositionRun.quotaReservation`, `CompositionRun.outputs`, `CompositionRun.cancelToken`, `CompositionRun.createdAt`, `CompositionRun.updatedAt` and `CompositionRun.deadline` as defined in `data-model.md` in `projects/models/compositionRun.js` (depends on T002).
-- [ ] T004 Implement output identity, ordered source references, terminal state and one-time settlement fields for `OutputUnit.outputId`, `OutputUnit.kind`, `OutputUnit.sourceIds`, `OutputUnit.sourceSnapshots`, `OutputUnit.suffixSteps`, `OutputUnit.state`, `OutputUnit.resultKey`, `OutputUnit.error` and `OutputUnit.quotaSettlement` as defined in `data-model.md` in `projects/models/compositionRun.js` (depends on T003).
-- [ ] T005 Extend legacy process/result records and adapters to read single-source records while associating new jobs with `CompositionRun` and `OutputUnit` in `projects/models/process.js`, `projects/models/result.js` and `projects/utils/processBatch.js` (depends on T004).
+- [X] T002 [P] Add model tests for composition run identity, terminal states, output identity and one-time quota settlement in `projects/tests/composition-run.test.js`.
+- [X] T003 Implement `CompositionRun` with `CompositionRun.runId`, `CompositionRun.projectId`, `CompositionRun.ownerId`, `CompositionRun.runnerId`, `CompositionRun.projectVersion`, `CompositionRun.planFingerprint`, `CompositionRun.state`, `CompositionRun.quotaReservation`, `CompositionRun.outputs`, `CompositionRun.cancelToken`, `CompositionRun.createdAt`, `CompositionRun.updatedAt` and `CompositionRun.deadline` as defined in `data-model.md` in `projects/models/compositionRun.js` (depends on T002).
+- [X] T004 Implement output identity, ordered source references, terminal state and one-time settlement fields for `OutputUnit.outputId`, `OutputUnit.kind`, `OutputUnit.sourceIds`, `OutputUnit.sourceSnapshots`, `OutputUnit.suffixSteps`, `OutputUnit.state`, `OutputUnit.resultKey`, `OutputUnit.error` and `OutputUnit.quotaSettlement` as defined in `data-model.md` in `projects/models/compositionRun.js` (depends on T003).
+- [X] T005 Extend legacy process/result records and adapters to read single-source records while associating new jobs with `CompositionRun` and `OutputUnit` in `projects/models/process.js`, `projects/models/result.js` and `projects/utils/processBatch.js` (depends on T004).
 
 **Checkpoint**: Run and output identities are persisted and legacy process/result records remain readable.
 
@@ -31,14 +31,14 @@
 
 ### Tests for User Story 1
 
-- [ ] T006 [P] [US1] Add server tests for membership, media type, duplicate IDs, Free/Premium selection limits, `.mp4`/`.mov`/`.webm` containers, supported codecs, relevant-source fingerprints, stale-selection handling and rejection of media deletion while referenced in `projects/tests/concatenate.test.js` (depends on T001).
-- [ ] T007 [P] [US1] Add browser acceptance coverage for clip metadata, ordering, duration/cost display and removal blocking in `specs/003-concatenate-videos/tests/selection_e2e.py` and declare its browser test dependency in `specs/003-concatenate-videos/tests/requirements-dev.txt` (depends on T001).
+- [X] T006 [P] [US1] Add server tests for membership, media type, duplicate IDs, Free/Premium selection limits, `.mp4`/`.mov`/`.webm` containers, supported codecs, relevant-source fingerprints, stale-selection handling and rejection of media deletion while referenced in `projects/tests/concatenate.test.js` (depends on T001).
+- [X] T007 [P] [US1] Add browser acceptance coverage for clip metadata, ordering, duration/cost display and removal blocking in `specs/003-concatenate-videos/tests/selection_e2e.py` and declare its browser test dependency in `specs/003-concatenate-videos/tests/requirements-dev.txt` (depends on T001).
 
 ### Implementation for User Story 1
 
-- [ ] T008 [US1] Implement authoritative selection validation and fingerprint creation for `ProjectPipelineEntry.procedure`, `ProjectPipelineEntry.params.sourceIds`, `ProjectPipelineEntry.params.confirmedProjectVersion` and `ProjectPipelineEntry.params.sourceFingerprints`, plus source checks in the `Media constraints` section of `data-model.md`; reject deletion of referenced media in the existing `DELETE /:user/:project/img/:img` route in `projects/utils/concatenation.js` and `projects/routes/projects.js` (depends on T006).
-- [ ] T009 [US1] Add the ordered clip selection, preview metadata, profile limits, duration/cost estimate and confirmation controls in `frontend/components/toolbar/concatenate-tool.tsx`, `frontend/components/toolbar/toolbar.tsx` and `frontend/lib/tool-types.ts` (depends on T007 and T008).
-- [ ] T010 [US1] Persist the confirmed source order through the existing versioned project tool route and reject changed source/order/effects before quota reservation in `apiGateway/routes/projects.js` and `projects/routes/projects.js` (depends on T008).
+- [X] T008 [US1] Implement authoritative selection validation and fingerprint creation for `ProjectPipelineEntry.procedure`, `ProjectPipelineEntry.params.sourceIds`, `ProjectPipelineEntry.params.confirmedProjectVersion` and `ProjectPipelineEntry.params.sourceFingerprints`, plus source checks in the `Media constraints` section of `data-model.md`; reject deletion of referenced media in the existing `DELETE /:user/:project/img/:img` route in `projects/utils/concatenation.js` and `projects/routes/projects.js` (depends on T006).
+- [X] T009 [US1] Add the ordered clip selection, preview metadata, profile limits, duration/cost estimate and confirmation controls in `frontend/components/toolbar/concatenate-tool.tsx`, `frontend/components/toolbar/toolbar.tsx` and `frontend/lib/tool-types.ts` (depends on T007 and T008).
+- [X] T010 [US1] Persist the confirmed source order through the existing versioned project tool route and reject changed source/order/effects before quota reservation in `apiGateway/routes/projects.js` and `projects/routes/projects.js` (depends on T008).
 
 **Checkpoint**: An editor can independently save and recover a valid ordered selection; invalid selections cause no media processing or charge.
 
@@ -50,16 +50,16 @@
 
 ### Tests for User Story 2
 
-- [ ] T011 [P] [US2] Add worker tests for normalization, letterboxing, source order, supported MP4/MOV/WebM containers and codecs, mixed FPS, duration, audio continuity and temporary cleanup in `Tools/video/tests/test_concatenate.py` using fixtures from `specs/003-concatenate-videos/tests/fixtures.py`.
-- [ ] T012 [P] [US2] Add project pipeline tests proving per-source prefix effects, once-only suffix effects, one join and terminal extraction ordering in `projects/tests/concatenate.test.js`.
+- [X] T011 [P] [US2] Add worker tests for normalization, letterboxing, source order, supported MP4/MOV/WebM containers and codecs, mixed FPS, duration, audio continuity and temporary cleanup in `Tools/video/tests/test_concatenate.py` using fixtures from `specs/003-concatenate-videos/tests/fixtures.py`.
+- [X] T012 [P] [US2] Add project pipeline tests proving per-source prefix effects, once-only suffix effects, one join and terminal extraction ordering in `projects/tests/concatenate.test.js`.
 
 ### Implementation for User Story 2
 
-- [ ] T013 [US2] Implement source probing, common output canvas/FPS, aspect-ratio-preserving letterbox, per-source encoding and direct ordered concatenation in `Tools/video/concatenate.py` (depends on T011).
-- [ ] T014 [US2] Implement continuous AAC output when any source has audio, silent intervals for muted clips and no audio stream when all sources are muted in `Tools/video/concatenate.py` (depends on T013).
-- [ ] T015 [US2] Validate composed duration, frame tolerance, audio/video drift, output dimensions, output size and profile limits before returning a successful worker result in `Tools/video/concatenate.py` (depends on T013 and T014).
-- [ ] T016 [US2] Add the versioned composition job/response contract and correlated dispatch while retaining the legacy single-video message path in `Tools/video/video.py` and `Tools/video/video_processor.py` (depends on T012, T015).
-- [ ] T017 [US2] Build the worker source-group pipeline so prefix effects run per source, concat runs once, suffix effects run once, preview uses the edited composition and extraction remains terminal in `projects/utils/video.js` and `Tools/video/video_processor.py` (depends on T010 and T016).
+- [X] T013 [US2] Implement source probing, common output canvas/FPS, aspect-ratio-preserving letterbox, per-source encoding and direct ordered concatenation in `Tools/video/concatenate.py` (depends on T011).
+- [X] T014 [US2] Implement continuous AAC output when any source has audio, silent intervals for muted clips and no audio stream when all sources are muted in `Tools/video/concatenate.py` (depends on T013).
+- [X] T015 [US2] Validate composed duration, frame tolerance, audio/video drift, output dimensions, output size and profile limits before returning a successful worker result in `Tools/video/concatenate.py` (depends on T013 and T014).
+- [X] T016 [US2] Add the versioned composition job/response contract and correlated dispatch while retaining the legacy single-video message path in `Tools/video/video.py` and `Tools/video/video_processor.py` (depends on T012, T015).
+- [X] T017 [US2] Build the worker source-group pipeline so prefix effects run per source, concat runs once, suffix effects run once, preview uses the edited composition and extraction remains terminal in `projects/utils/video.js` and `Tools/video/video_processor.py` (depends on T010 and T016).
 
 **Checkpoint**: The worker produces a validated composition independently from quota and batch publication, and legacy video tests still pass.
 
@@ -71,15 +71,15 @@
 
 ### Tests for User Story 3
 
-- [ ] T018 [P] [US3] Add tests for one join charge, per-video effect charges, quota refusal before dispatch, idempotent run retry and stale project state in `projects/tests/concatenate-run.test.js`.
-- [ ] T019 [P] [US3] Add integration scenarios for partial source failure, output-level settlement, cancellation, late response rejection and preservation of independent/prior results in `specs/003-concatenate-videos/tests/concatenate_e2e.py` (depends on T001).
+- [X] T018 [P] [US3] Add tests for one join charge, per-video effect charges, quota refusal before dispatch, idempotent run retry and stale project state in `projects/tests/concatenate-run.test.js`, `users/tests/composition-quota.test.js` and the Compose scenarios.
+- [X] T019 [P] [US3] Add integration scenarios for partial source failure, output-level settlement, cancellation, late response rejection and preservation of independent/prior results in `specs/003-concatenate-videos/tests/concatenate_e2e.py` (depends on T001).
 
 ### Implementation for User Story 3
 
-- [ ] T020 [US3] Implement full-batch cost calculation and idempotent reservation/settlement by run and output in `projects/utils/video.js`, `projects/utils/quota.js`, `users/routes/users.js` and `users/models/quotaReservation.js` (depends on T018).
-- [ ] T021 [US3] Build and register the immutable `CompositionRun` and `OutputUnit` plan before dispatch, including one composed unit and independent units, in `projects/routes/projects.js` and `projects/utils/processBatch.js` (depends on T005, T008 and T020).
-- [ ] T022 [US3] Correlate worker responses by `runId` and `outputId`, validate all composition artifacts before publication and settle each output once in `projects/routes/projects.js`, `projects/models/compositionRun.js` and `projects/controllers/result.js` (depends on T015 and T021).
-- [ ] T023 [US3] Implement cancellation, deadline handling, stale-token rejection, temporary cleanup and one-time release of unconsumed reservations in `projects/routes/projects.js`, `projects/utils/processBatch.js` and `projects/utils/quota.js` (depends on T020 and T021).
+- [X] T020 [US3] Implement full-batch cost calculation and idempotent reservation/settlement by run and output in `projects/utils/concatenation.js`, `projects/routes/composition.js` and `projects/utils/quota.js`, reusing `users/routes/users.js` and the existing user ledger in `users/utils/runQuota.js` (DA-20, replaces the proposed separate `users/models/quotaReservation.js`, depends on T018).
+- [X] T021 [US3] Build and register the immutable `CompositionRun` and `OutputUnit` plan before dispatch, including one composed unit and independent units, in `projects/routes/projects.js` and `projects/routes/composition.js` (embedded batch, DA-20, depends on T005, T008 and T020).
+- [X] T022 [US3] Correlate worker responses by `runId` and `outputId`, validate all composition artifacts before publication and settle each output once in `projects/routes/projects.js`, `projects/models/compositionRun.js` and `projects/controllers/result.js` (depends on T015 and T021).
+- [X] T023 [US3] Implement cancellation, deadline handling, stale-token rejection, temporary cleanup and one-time release of unconsumed reservations in `projects/routes/projects.js`, `projects/routes/composition.js` and `projects/utils/quota.js` (DA-20, depends on T020 and T021).
 
 **Checkpoint**: Mixed batches publish complete successful outputs independently, never publish a partial composition and never duplicate charges or results.
 
@@ -87,9 +87,9 @@
 
 **Purpose**: Verify the combined implementation, compatibility, operations and traceability.
 
-- [ ] T024 Run and record focused worker, project, quota and browser tests with observed results and known gaps in `specs/003-concatenate-videos/tasks.md`.
-- [ ] T025 Run the complete video-worker and project regressions, Compose end-to-end scenarios and the cases in `specs/003-concatenate-videos/quickstart.md`; record queue and worker timings without claiming an unspecified performance threshold in `specs/003-concatenate-videos/tasks.md` (depends on T024).
-- [ ] T026 Document configuration, operating steps, limits, failure recovery, source-team credit and AI-assisted work in `README.md`, `AUTHORS.md` and `docs/fase-3/relatorio-uc-f3-03.md`; record implementation evidence against DA-01–DA-07 in `docs/fase-3/decisoes.md` (depends on T025).
+- [X] T024 Run and record focused worker, project, quota and browser tests with observed results and known gaps in `specs/003-concatenate-videos/tasks.md`.
+- [X] T025 Run the complete video-worker and project regressions, Compose end-to-end scenarios and the cases in `specs/003-concatenate-videos/quickstart.md`; record queue and worker timings without claiming an unspecified performance threshold in `specs/003-concatenate-videos/tasks.md` (depends on T024).
+- [X] T026 Document configuration, operating steps, limits, failure recovery, source-team credit and AI-assisted work in `README.md`, `AUTHORS.md` and `docs/fase-3/relatorio-uc-f3-03.md`; record implementation evidence against DA-01–DA-07 in `docs/fase-3/decisoes.md` (depends on T025).
 
 ## Dependencies & Execution Order
 
@@ -142,3 +142,30 @@ Deliver US1 first: validate and persist a profile-compliant ordered selection, d
 - Every task uses the required checkbox, sequential ID, optional `[P]`, story label for story phases, and an explicit file path.
 - Field constraints are defined in `data-model.md`; implementation tasks T003, T004 and T008 cite each constrained `CompositionRun`, `OutputUnit` and `ProjectPipelineEntry` field explicitly.
 - Do not mark a task complete until its full implementation and associated verification are complete; update this file in the same session as each implementation or test.
+
+## Registo de execução de 2026-12-23
+
+- T001–T005. Geração com FFmpeg de MP4, MOV e WebM reproduzíveis. `composition-run.test.js` verificou identidade, fontes ordenadas, leitura de registos antigos, estados e liquidação.
+- T006–T010. `concatenate.test.js` verificou Free 2–5, Premium 2–20, perfil anónimo, limites de duração/tamanho, imagem, duplicados, referência externa, formato, ordem e efeitos. `PYTHONPATH=/tmp/picturas-playwright python3 specs/003-concatenate-videos/tests/selection_e2e.py` passou em Chromium. Confirmou miniaturas, áudio, duração, custo, mudança de ordem, persistência, recusa de eliminação, Apply, resultado único e eliminação após retirar a seleção. A primeira repetição após Apply encontrou 409 por alteração da versão pelo editor. A repetição com leitura da versão corrente passou.
+- T011–T017. `PYTHONPATH=/tmp/picturas-002-cv:/tmp/ras-video-worker-deps:Tools python3 -m pytest -q Tools/video/tests` passou 157 testes, com um aviso de depreciação Pillow. O cenário A/B/C usou áudio, silêncio e áudio, 160×90 a 24 fps e 90×160 a 30 fps. Amostragem RGB e PCM confirmou sequência, barras, silêncio e inversão. O worker verifica duração dentro de um fotograma e deriva até 40 ms. A suite também verificou clips mudos, prefixo, sufixo, preview, extração, limites e limpeza.
+- T018–T024. `NODE_PATH=/tmp/concat-node node --test --test-isolation=none projects/tests/*.test.js users/tests/*.test.js` passou 36 testes. Repetição nos contentores com `docker compose exec -T projects sh -c 'node --test tests/*.test.js'` e equivalente em users passou 31 e 5. As três integrações anteriores de projects e as duas de users passaram, incluindo concorrência, compensação e reenvio. `docker compose exec -T projects node tests/composition-expiry.integration.js` confirmou expiração, limpeza e rejeição de sucesso tardio em MongoDB. O ensaio de expiração usa reserva simulada sem débito. O ensaio de cancelamento usa a quota real.
+- T025. `docker compose config --quiet`, builds de frontend, api_gateway, projects, users e video_tool, reinício de nginx e `docker compose ps` confirmaram os 13 serviços usados em execução. O build Next.js emitiu avisos de lint. Os comandos Python do [quickstart](quickstart.md) passaram contra HTTPS local. `formats_e2e.py` juntou H.264, HEVC, VP8, VP9, AV1 e MPEG-4 Part 2 nos três containers e rejeitou MJPEG. `mixed_e2e.py` verificou preview sem publicação, extração de dois PNG e uma imagem independente com brilho. `concatenate_e2e.py` validou o ZIP, a ordem por cor, H.264/AAC, duração e sincronismo, reenvio, recusa por quota, cancelamento e preservação byte a byte. Em Premium com JOIN_COUNT=2, um trim fora do intervalo numa única fonte provocou falha em source_effect, libertou a quota da junção e preservou a composição anterior e a saída independente.
+- T026. Configuração, instruções e crédito em README.md e AUTHORS.md. Ver [DA-20](../../docs/fase-3/decisoes.md) e [rastreabilidade e uso de IA](../../docs/fase-3/relatorio-uc-f3-03.md). A revisão do estudante ainda não foi registada.
+
+### Tempos observados no Compose
+
+Intel Core i7-13650HX, 20 CPUs lógicas, cerca de 31 GiB de RAM do host, FFmpeg 7.1.6 no worker. Um ensaio por linha, clips de 1 s, 160×90, 24 fps, H.264 MP4, primeiro com AAC e restantes mudos. Saída confirmada por ffprobe. Os tempos do worker excluem a preparação e a transferência pelo orquestrador.
+
+| Perfil | Clips | Fila (ms) | Worker (ms) |
+|---|---:|---:|---:|
+| Free | 2 | 46,796 | 467,148 |
+| Free | 5 | 46,449 | 719,127 |
+| Premium | 20 | 48,191 | 2439,257 |
+
+Medições descritivas, sem meta de latência. Não se ensaiou carga simultânea máxima ou 20 entradas 4K. A integração de anonimização continua bloqueada pelos critérios da UC-F3-02.
+
+Verificação adicional de T018–T023 após o último build de projects. A repetição
+Premium com dois clips recuperou a execução concluída pelo mesmo UUID mesmo
+depois de retirar a junção da lista de ferramentas. A falha parcial seguinte
+preservou o ZIP anterior e a saída independente. Os 31 testes de projects
+voltaram a passar. `git diff --check` e `docker compose config --quiet` passaram.

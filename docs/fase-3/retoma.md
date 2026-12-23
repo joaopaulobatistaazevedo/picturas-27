@@ -151,3 +151,12 @@ nas [tarefas de silêncios](../../specs/001-remove-silence/tasks.md) e
 nas [tarefas de anonimização](../../specs/002-anonymize-video/tasks.md). Para
 concatenação, a lista autoritativa está em
 [`specs/003-concatenate-videos/tasks.md`](../../specs/003-concatenate-videos/tasks.md).
+
+### 2026-12-23 — Atualização conjunta UC-F3-02 e UC-F3-03
+
+A [anonimização](../../specs/002-anonymize-video/tasks.md) mantém T003, T012,
+T025, T026 e T037 abertas até obter cobertura, desempenho e exportação com
+pesos aprovados. A [concatenação](../../specs/003-concatenate-videos/tasks.md)
+já tem editor, processamento e testes Compose. Consultar o
+[relatório UC-F3-03](relatorio-uc-f3-03.md). A revisão do estudante continua
+pendente antes da entrega.

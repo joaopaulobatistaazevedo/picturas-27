@@ -1,5 +1,5 @@
 import { Scissors } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/axios";
 import { isVideo, type ProjectToolResponse } from "@/lib/projects";
@@ -9,13 +9,60 @@ import { Button } from "../ui/button";
 import { ToolbarButton } from "./toolbar-button";
 
 type Cut = [number, number];
-type SavedReview = { imgId?: string; analysisId?: string; cuts?: Cut[]; confirmLargeCut?: boolean };
+type SilenceOptions = {
+  profile: string;
+  background_music: boolean;
+  threshold_db: number;
+  minimum_ms: number;
+  margin_ms: number;
+};
+type SavedReview = {
+  imgId?: string;
+  analysisId?: string;
+  cuts?: Cut[];
+  confirmLargeCut?: boolean;
+  options?: SilenceOptions;
+};
 type Analysis = {
   id: string;
   status: "pending" | "ready" | "failed";
+  options: SilenceOptions;
   error?: string;
   result?: { cuts: Cut[]; durationMs: number; reason: string | null; reviewAudio?: string };
 };
+
+type CutRowProps = {
+  index: number;
+  original: Cut;
+  cut: Cut;
+  selected: boolean;
+  onSelect: (index: number, selected: boolean, original: Cut) => void;
+  onUpdate: (index: number, cut: Cut) => void;
+  onListen: (cut: Cut) => void;
+};
+
+const CutRow = memo(function CutRow({
+  index, original, cut, selected, onSelect, onUpdate, onListen,
+}: CutRowProps) {
+  return (
+    <div className="flex items-center gap-2">
+      <input type="checkbox" aria-label={`Remove pause ${index + 1}`}
+        checked={selected} onChange={(event) => onSelect(index, event.target.checked, original)} />
+      {cut.map((value, endpoint) => (
+        <input key={endpoint} type="number" step="1" min="0"
+          aria-label={endpoint === 0 ? "Start in milliseconds" : "End in milliseconds"}
+          className="w-24" value={value}
+          onChange={(event) => {
+            const updated: Cut = [...cut];
+            updated[endpoint] = Number(event.target.value);
+            onUpdate(index, updated);
+          }} />
+      ))}
+      <span>ms</span>
+      <button type="button" onClick={() => onListen(cut)}>Listen</button>
+    </div>
+  );
+});
 
 export default function SilenceTool({ disabled }: { disabled: boolean }) {
   const project = useProjectInfo();
@@ -61,6 +108,11 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
       setAnalysis({ ...data, result: { ...data.result, cuts: restored } });
       setCuts(restored);
       setConfirmed(savedReview.confirmLargeCut === true);
+      setProfile(data.options.profile);
+      setBackgroundMusic(data.options.background_music);
+      setThreshold(data.options.threshold_db);
+      setMinimum(data.options.minimum_ms);
+      setMargin(data.options.margin_ms);
     }).catch(() => {
       if (!controller.signal.aborted) setError("Could not restore the saved review");
     });
@@ -98,8 +150,6 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
     };
   }, [owner, pendingId, session.token, share, url]);
 
-  if (!image || !isVideo(image)) return null;
-
   async function analyze() {
     setSubmitting(true);
     setError("");
@@ -125,7 +175,28 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
     }
   }
 
+  const selectCut = useCallback((index: number, selected: boolean, original: Cut) => {
+    setCuts((current) => current.map((value, i) =>
+      i === index ? (selected ? original : null) : value));
+  }, []);
+  const updateCut = useCallback((index: number, cut: Cut) => {
+    setCuts((current) => current.map((value, i) => i === index ? cut : value));
+  }, []);
+  const listen = useCallback((cut: Cut) => {
+    const audio = player.current;
+    if (!audio) return;
+    stopAt.current = cut[1] / 1000 + 1;
+    audio.currentTime = Math.max(0, cut[0] / 1000 - 1);
+    audio.play().catch(() => setError("Could not play this interval"));
+  }, []);
+
+  if (!image || !isVideo(image)) return null;
+
   const selected = cuts.filter((cut): cut is Cut => cut !== null);
+  const optionsChanged = !!analysis && JSON.stringify(analysis.options) !== JSON.stringify({
+    profile, background_music: backgroundMusic, threshold_db: threshold,
+    minimum_ms: minimum, margin_ms: margin,
+  });
   const removed = selected.reduce((sum, [start, end]) => sum + end - start, 0);
   const invalid = selected.some(([start, end], index) =>
     !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
@@ -135,11 +206,12 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
   return (
     <ToolbarButton
       icon={Scissors} label="Remove silence" open={open} setOpen={setOpen}
-      disabled={disabled} saveDisabled={invalid || !selected.length || (largeCut && !confirmed)}
+      disabled={disabled} saveDisabled={invalid || !selected.length || (largeCut && !confirmed) || optionsChanged}
       matchTool={(tool: ProjectToolResponse) => tool.procedure === "remove_silence"
         && (tool.params as { imgId?: string }).imgId === imgId}
       tool={{ procedure: "remove_silence", params: {
         imgId, analysisId: analysis?.id, cuts: selected, confirmLargeCut: confirmed,
+        options: analysis?.options,
       } }}
     >
       <div className="space-y-2 p-2" onKeyDown={(event) => event.stopPropagation()}>
@@ -179,6 +251,7 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
         <Button type="button" disabled={submitting || !!pendingId} onClick={analyze}>Analyze</Button>
         {(submitting || pendingId) && <p role="status">Analyzing audio…</p>}
         {error && <p role="alert">{error}</p>}
+        {optionsChanged && <p role="alert">Settings changed. Analyze again before saving this review.</p>}
         {analysis?.result && (
           <>
             <p>{removed / 1000} s selected for removal</p>
@@ -193,32 +266,9 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
             <div className="max-h-56 overflow-y-auto">
               {analysis.result.cuts.map((original, index) => {
                 const cut = cuts[index] ?? original;
-                return (
-                  <div key={index} className="flex items-center gap-2">
-                    <input type="checkbox" aria-label={`Remove pause ${index + 1}`}
-                      checked={cuts[index] != null}
-                      onChange={(event) => setCuts(cuts.map((value, i) =>
-                        i === index ? (event.target.checked ? original : null) : value))} />
-                    {cut.map((value, endpoint) => (
-                      <input key={endpoint} type="number" step="1" min="0"
-                        aria-label={endpoint === 0 ? "Start in milliseconds" : "End in milliseconds"}
-                        className="w-24" value={value}
-                        onChange={(event) => {
-                          const updated: Cut = [...cut];
-                          updated[endpoint] = Number(event.target.value);
-                          setCuts(cuts.map((previous, i) => i === index ? updated : previous));
-                        }} />
-                    ))}
-                    <span>ms</span>
-                    <button type="button" onClick={() => {
-                      const audio = player.current;
-                      if (!audio) return;
-                      stopAt.current = cut[1] / 1000 + 1;
-                      audio.currentTime = Math.max(0, cut[0] / 1000 - 1);
-                      audio.play().catch(() => setError("Could not play this interval"));
-                    }}>Listen</button>
-                  </div>
-                );
+                return <CutRow key={index} index={index} original={original} cut={cut}
+                  selected={cuts[index] != null} onSelect={selectCut}
+                  onUpdate={updateCut} onListen={listen} />;
               })}
             </div>
             {largeCut && <label>

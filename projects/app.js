@@ -5,7 +5,9 @@ var cookieParser = require("cookie-parser");
 var logger = require("morgan");
 const mongoose = require("mongoose");
 
-const { router: projectsRouter, process_msg } = require("./routes/projects");
+const { router: projectsRouter, process_msg, reconcileAnalyses } = require("./routes/projects");
+const { reconcilePreviews } = require("./routes/anonymization");
+const { reconcile: reconcileExports } = require("./routes/anonymizationExport");
 
 // Run Docker
 const mongoDB = "mongodb://projects_mongoDB:27018/project";
@@ -17,6 +19,15 @@ const db = mongoose.connection;
 db.on("error", console.error.bind(console, "Error connecting to Mongodb"));
 db.once("open", () => {
   console.log("Mongodb connection successful");
+  const reconcile = () => Promise.allSettled([reconcileAnalyses(), reconcilePreviews(), reconcileExports(), require("./routes/composition").reconcile()])
+    .then((results) => {
+      for (const result of results) {
+        if (result.status === "rejected") console.error("Media reconciliation failed", result.reason.code);
+      }
+    });
+  reconcile();
+  const reconciliationTimer = setInterval(reconcile, 60_000);
+  reconciliationTimer.unref();
 });
 
 var app = express();

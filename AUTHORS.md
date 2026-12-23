@@ -69,3 +69,9 @@ That is you. Add your names here as you start working on the project:
 - **PG?????** — _name_
 
 _Note: minor improvements and adjustments have also been introduced by the course lecturers._
+
+## Phase 3 feature sources
+
+**PL3-G1** proposed ordered video concatenation in **UC-VID-004**. Their Phase 1
+video renderer informed **UC-F3-03**. The project pipeline, worker implementation,
+quota settlement and tests were written for the official PictuRAS application.
