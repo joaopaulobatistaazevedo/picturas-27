@@ -28,6 +28,10 @@ app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, "public")));
 
+app.get("/health", (_req, res) => {
+  res.sendStatus(db.readyState === 1 ? 204 : 503);
+});
+
 app.use("/", usersRouter);
 app.use("/", presetsRouter);
 

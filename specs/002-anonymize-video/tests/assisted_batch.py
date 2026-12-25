@@ -38,6 +38,7 @@ try:
     plan = call("GET", path, 200).json()
     assert plan["cost"] == 2
     key = str(uuid.uuid4())
+    submitted = time.perf_counter()
     call("POST", route+"/process", 201, json={"anonymization": {
         "requestId": key, "confirmation": plan["confirmation"]}})
     url = path+"/"+key
@@ -51,8 +52,9 @@ try:
     for r in result:
         target = targets[r["sourceId"]]
         assert r["counts"][target] > 0 and not r["outputAvailable"], r
-        print(target, r["counts"][target])
+        print(f"{target}: {r['counts'][target]} detections in private draft")
     assert not call("GET", route+"/process/url", 200).json()["imgs"]
+    print(f"Both drafts ready in {time.perf_counter() - submitted:.2f} s (HTTP + queue + processing + polling)")
 finally:
     if url:
         call("DELETE", url, 200)

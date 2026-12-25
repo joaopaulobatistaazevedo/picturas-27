@@ -30,7 +30,15 @@ def wait():
     for _ in range(200):
         data=call("GET",route+"/process",200).json()
         if data["done"]:
-            print(data,flush=True)
+            for output in data["outputs"]:
+                label = "Composition" if output["outputId"] == "composition" else "Independent output"
+                timing = output.get("timing") or {}
+                times = ", ".join(f"{name} {value:.1f} ms" for name, value in
+                                  (("queue", timing.get("queueMs")), ("worker", timing.get("workerMs")))
+                                  if value is not None)
+                print(f"{label}: {output['state']}; {len(output['sourceIds'])} source(s); "
+                      f"quota {output['quotaSettlement']} ({output['cost']} op)"
+                      + (f"; {times}" if times else ""), flush=True)
             return [x["state"] for x in data["outputs"]]
         time.sleep(.25)
     raise AssertionError("Composition timed out")
@@ -51,11 +59,15 @@ assert len(files)==1
 with tempfile.TemporaryDirectory() as tmp:
     path=Path(tmp)/"out.mp4"
     path.write_bytes(next(iter(files.values())))
+    if demo_output := os.getenv("PICTURAS_DEMO_OUTPUT"):
+        (Path(demo_output) / f"concatenation-{count}.mp4").write_bytes(path.read_bytes())
     streams=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-of","json",str(path)]))["streams"]
     v,a=streams
     assert (v["width"],v["height"],v["avg_frame_rate"],v["codec_name"],a["codec_name"])==(160,90,"24/1","h264","aac")
     assert abs(float(v["duration"])-count)<=1/24
-    assert abs(float(v["duration"])-float(a["duration"]))<=.04
+    drift = abs(float(v["duration"]) - float(a["duration"]))
+    assert drift <= .04
+    print(f"Output: {float(v['duration']):.3f} s, H.264 + AAC, {drift * 1000:.1f} ms A/V difference")
     for t,channel in [("0.5",0),("1.5",2)]:
         pix=subprocess.check_output(["ffmpeg","-v","error","-ss",t,"-i",str(path),"-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","-"])
         assert pix[channel]>200
@@ -78,6 +90,7 @@ if premium and count<20:
     assert wait()==["failed","succeeded"]
     results=archive()
     assert results["composition.mp4"]==files["composition.mp4"] and len(results)==2
+    print("Partial failure: previous composition preserved byte-for-byte; independent output published")
 elif not premium and count==2:
     save("brightness",{"brightness":1.02})
     start()

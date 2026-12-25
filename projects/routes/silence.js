@@ -184,4 +184,4 @@ function installAnalysis(router) {
   router.delete(route + "/:analysis", ...account, handle(inspect));
 }
 
-module.exports = { installAnalysis, start, receiveAnalysis, reconcileAnalyses };
+module.exports = { installAnalysis, start, inspect, receiveAnalysis, reconcileAnalyses };

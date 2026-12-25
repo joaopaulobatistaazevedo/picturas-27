@@ -107,10 +107,13 @@ async function main() {
 
     const first = sent[0].messageId;
     await Run.updateOne({ messageId: first }, { startedAt: new Date(Date.now() - 59_000) });
-    await worker.receive({ correlationId: first, status: "progress", percent: 5 });
+    await worker.receive({ correlationId: first, status: "progress", anonymizationStage: "started", percent: 5 });
+    const beforeWarning = await worker.inspect(project, account, requestId);
+    assert.ok(beforeWarning.results.every(result => !result.warningSentAt));
     assert.equal((await Run.findOne({ messageId: first })).warningSentAt, null);
     await Run.updateOne({ messageId: first }, { startedAt: new Date(Date.now() - 61_000) });
-    await worker.receive({ correlationId: first, status: "progress", percent: 10 });
+    const duringWarning = await worker.inspect(project, account, requestId);
+    assert.equal(duringWarning.results.filter(result => result.warningSentAt).length, 1);
     const warnedAt = (await Run.findOne({ messageId: first })).warningSentAt;
     await worker.receive({ correlationId: first, status: "progress", percent: 25 });
     assert.ok(warnedAt);

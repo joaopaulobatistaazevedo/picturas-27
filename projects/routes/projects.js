@@ -1522,7 +1522,7 @@ router.post("/:user/:project/tool", checkSharePermission, requireEditPermission,
           const anonymizationError = validateAnonymizationTools(tools);
           if (anonymizationError) return res.status(422).json({ message: anonymizationError });
           if (tool.procedure === "remove_silence") {
-            const error = await validateSilenceTools(project, tools, String(callerId));
+            const error = await validateSilenceTools(project, tools, tool.params.imgId);
             if (error) return res.status(422).json({ message: error });
           }
           project.tools = tools;
@@ -2059,7 +2059,7 @@ router.put(
             if (!await confirmJoin(project, project.tools, profile, res, true)) return;
           }
           if (prev_tool.procedure === "remove_silence") {
-            const error = await validateSilenceTools(project, project.tools, String(getCallerId(req)));
+            const error = await validateSilenceTools(project, project.tools, req.body.params?.imgId);
             if (error) return res.status(422).json({ message: error });
           }
 

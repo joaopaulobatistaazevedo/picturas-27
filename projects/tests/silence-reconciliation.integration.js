@@ -9,7 +9,7 @@ const Project = require("../controllers/project");
 const { updateSilenceQuota } = require("../utils/quota");
 const rabbitMq = require("../utils/rabbit_mq");
 const videoSource = require("../utils/videoSource");
-const { start, receiveAnalysis, reconcileAnalyses } = require("../routes/silence");
+const { start, inspect, receiveAnalysis, reconcileAnalyses } = require("../routes/silence");
 
 async function main() {
   assert.ok(process.env.INTERNAL_QUOTA_TOKEN, "Start projects with INTERNAL_QUOTA_TOKEN configured");
@@ -68,9 +68,10 @@ async function main() {
       throw new Error("Simulated RabbitMQ publish failure");
     };
     let responseStatus;
+    let body;
     const response = {
       status(value) { responseStatus = value; return this; },
-      json() { return this; },
+      json(value) { body = value; return this; },
       sendStatus(value) { responseStatus = value; return this; },
     };
     await start({
@@ -104,6 +105,31 @@ async function main() {
     assert.equal((await Quota.findById(`${caller}:${quotaDay}`))?.requests.some(
       (request) => request.id === failedWorker._id), false);
 
+    const pending = await makeAnalysis("pending", new Date(Date.now() + 60_000));
+    const request = {
+      params: { user: owner, project: pending.project, analysis: pending.id },
+      account: { _id: caller, type: "free" },
+      method: "DELETE",
+    };
+    // A project editor may inspect a saved review but only the submitter
+    // may cancel this analysis. Check isolation before exercising cleanup.
+    await inspect({ ...request, account: { _id: owner, type: "free" } }, response);
+    assert.equal(responseStatus, 404);
+    await inspect(request, response);
+    assert.equal(body.status, "cancelled");
+    await receiveAnalysis({
+      correlationId: pending.id,
+      status: "success",
+      output: { type: "silence_analysis", cuts: [[1000, 2000]], durationMs: 4000 },
+    });
+    await inspect(request, response);
+    assert.equal(body.status, "cancelled");
+    const cancelled = await Analysis.findById(pending.id);
+    assert.equal(cancelled.quotaSettled, true);
+    assert.equal(cancelled.cleaned, true);
+    assert.equal((await Quota.findById(`${caller}:${quotaDay}`))?.requests.some(
+      (reservation) => reservation.id === pending.id), false);
+
     const expiredReservation = await makeAnalysis("finishing", new Date(Date.now() + 1500));
     await new Promise((resolve) => setTimeout(resolve, 1800));
     await reconcileAnalyses();
@@ -114,7 +140,7 @@ async function main() {
     assert.equal((await Quota.findById(`${caller}:${quotaDay}`))?.requests.some(
       (request) => request.id === expiredReservation._id), false);
 
-    console.log("Silence reconciliation: worker failure and expired reservation compensated");
+    console.log("Silence reconciliation: worker failure, cancellation, late response and expired reservation passed");
   } finally {
     Project.getOne = originalGetOne;
     videoSource.downloadSource = originalDownloadSource;

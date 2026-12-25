@@ -174,9 +174,22 @@ services:
   users:
     build: ./users
     depends_on:
-      - users_mongoDB
+      users_mongoDB:
+        condition: service_healthy
     ports:
       - "10001:10001"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          require('node:https').get('https://localhost:10001/health',
+          {rejectUnauthorized:false}, res => process.exit(res.statusCode === 204 ? 0 : 1))
+          .on('error', () => process.exit(1))
+      interval: 5s
+      timeout: 3s
+      retries: 5
     restart: on-failure
     environment:
       - INTERNAL_QUOTA_TOKEN=${INTERNAL_QUOTA_TOKEN:-}

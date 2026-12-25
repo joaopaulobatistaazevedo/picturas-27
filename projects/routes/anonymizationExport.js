@@ -72,6 +72,17 @@ async function state(batch) {
 async function inspect(project, account, requestId) {
   const batch = await Batch.findOne({ ...runScope(project, account), requestId });
   if (!batch) throw problem(404, "Anonymization export not found");
+  // Workers can go silent mid-stage. A status poll can record the same
+  // one-time warning even when no new progress message arrives.
+  const now = new Date();
+  await Run.updateMany({
+    batchId: batch.id,
+    status: "processing",
+    deadline: { $gt: now },
+    startedAt: { $lte: new Date(+now - 60_000) },
+    stageFinishedAt: null,
+    warningSentAt: null,
+  }, { warningSentAt: now });
   return state(batch);
 }
 

@@ -2,13 +2,17 @@ import { Scissors } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/axios";
+import { isAxiosError } from "axios";
 import { isVideo, type ProjectToolResponse } from "@/lib/projects";
 import { useCurrentImage, useProjectInfo } from "@/providers/project-provider";
 import { useSession } from "@/providers/session-provider";
 import { Button } from "../ui/button";
 import { ToolbarButton } from "./toolbar-button";
 
+const PAGE_SIZE = 50;
+
 type Cut = [number, number];
+type ReviewInterval = [number, number, boolean];
 type SilenceOptions = {
   profile: string;
   background_music: boolean;
@@ -20,12 +24,13 @@ type SavedReview = {
   imgId?: string;
   analysisId?: string;
   cuts?: Cut[];
+  intervals?: ReviewInterval[];
   confirmLargeCut?: boolean;
   options?: SilenceOptions;
 };
 type Analysis = {
   id: string;
-  status: "pending" | "ready" | "failed";
+  status: "pending" | "ready" | "failed" | "cancelled";
   options: SilenceOptions;
   error?: string;
   result?: { cuts: Cut[]; durationMs: number; reason: string | null; reviewAudio?: string };
@@ -33,21 +38,21 @@ type Analysis = {
 
 type CutRowProps = {
   index: number;
-  original: Cut;
-  cut: Cut;
-  selected: boolean;
-  onSelect: (index: number, selected: boolean, original: Cut) => void;
+  interval: ReviewInterval;
+  onSelect: (index: number, selected: boolean) => void;
   onUpdate: (index: number, cut: Cut) => void;
   onListen: (cut: Cut) => void;
 };
 
 const CutRow = memo(function CutRow({
-  index, original, cut, selected, onSelect, onUpdate, onListen,
+  index, interval, onSelect, onUpdate, onListen,
 }: CutRowProps) {
+  const [start, end, selected] = interval;
+  const cut: Cut = [start, end];
   return (
     <div className="flex items-center gap-2">
       <input type="checkbox" aria-label={`Remove pause ${index + 1}`}
-        checked={selected} onChange={(event) => onSelect(index, event.target.checked, original)} />
+        checked={selected} onChange={(event) => onSelect(index, event.target.checked)} />
       {cut.map((value, endpoint) => (
         <input key={endpoint} type="number" step="1" min="0"
           aria-label={endpoint === 0 ? "Start in milliseconds" : "End in milliseconds"}
@@ -78,7 +83,11 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
   const player = useRef<HTMLAudioElement>(null);
   const stopAt = useRef(0);
   const [analysis, setAnalysis] = useState<Analysis>();
-  const [cuts, setCuts] = useState<(Cut | null)[]>([]);
+  const [pendingId, setPendingId] = useState<string>();
+  const activeRequest = useRef<AbortController | null>(null);
+  const [intervals, setIntervals] = useState<ReviewInterval[]>([]);
+  const [page, setPage] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -91,9 +100,13 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
 
   useEffect(() => {
     setAnalysis(undefined);
-    setCuts([]);
+    setPendingId(undefined);
+    setSubmitting(false);
+    setIntervals([]);
+    setPage(0);
     setError("");
     setConfirmed(false);
+    return () => activeRequest.current?.abort();
   }, [imgId, project._id]);
 
   useEffect(() => {
@@ -104,9 +117,11 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
       headers: { Authorization: `Bearer ${session.token}` },
     }).then(({ data }) => {
       if (controller.signal.aborted || data.status !== "ready" || !data.result) return;
-      const restored = savedReview.cuts ?? [];
-      setAnalysis({ ...data, result: { ...data.result, cuts: restored } });
-      setCuts(restored);
+      const restored = savedReview.intervals ?? savedReview.cuts?.map(
+        ([start, end]): ReviewInterval => [start, end, true]) ?? [];
+      setAnalysis(data);
+      setIntervals(restored);
+      setPage(0);
       setConfirmed(savedReview.confirmLargeCut === true);
       setProfile(data.options.profile);
       setBackgroundMusic(data.options.background_music);
@@ -119,7 +134,6 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
     return () => controller.abort();
   }, [open, owner, savedReview, session.token, share, url]);
 
-  const pendingId = analysis?.status === "pending" ? analysis.id : undefined;
   useEffect(() => {
     if (!pendingId) return;
     let active = true;
@@ -131,14 +145,29 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
           headers: { Authorization: `Bearer ${session.token}` },
         });
         if (!active) return;
-        setAnalysis(data);
-        if (data.result) setCuts(data.result.cuts);
-        if (data.error) setError(data.error);
-        if (data.status === "pending") timer = window.setTimeout(poll, 1000);
-      } catch {
-        if (active) {
+        if (data.status === "pending") {
+          timer = window.setTimeout(poll, 1000);
+          return;
+        }
+        setPendingId(undefined);
+        if (data.status === "ready" && data.result) {
+          setAnalysis(data);
+          setIntervals(data.result.cuts.map(([start, end]) => [start, end, true]));
+          setPage(0);
+          setConfirmed(false);
+          setError("");
+        } else if (data.status !== "cancelled") {
+          setError(data.error || "Silence analysis failed");
+        }
+      } catch (error) {
+        if (!active) return;
+        const status = isAxiosError(error) ? error.response?.status : undefined;
+        if (status && status >= 400 && status < 500) {
+          setPendingId(undefined);
           setError("Could not check the analysis");
-          setAnalysis(undefined);
+        } else {
+          setError("Could not check the analysis. Retrying…");
+          timer = window.setTimeout(poll, 3000);
         }
       }
     }
@@ -151,37 +180,66 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
   }, [owner, pendingId, session.token, share, url]);
 
   async function analyze() {
+    const controller = new AbortController();
+    activeRequest.current = controller;
     setSubmitting(true);
     setError("");
-    setAnalysis(undefined);
-    setCuts([]);
-    setConfirmed(false);
     try {
       const { data } = await api.post<Analysis>(url, {
         video: imgId, options: { profile, background_music: backgroundMusic,
           threshold_db: threshold, minimum_ms: minimum, margin_ms: margin },
       }, {
-        params: { owner, share },
+        params: { owner, share }, signal: controller.signal,
         headers: {
           Authorization: `Bearer ${session.token}`,
           "X-Project-Version": String(project.version),
         },
       });
-      setAnalysis(data);
+      if (!controller.signal.aborted) setPendingId(data.id);
     } catch {
-      setError("Could not start the analysis");
+      if (!controller.signal.aborted) setError("Could not start the analysis");
     } finally {
-      setSubmitting(false);
+      if (!controller.signal.aborted) setSubmitting(false);
     }
   }
 
-  const selectCut = useCallback((index: number, selected: boolean, original: Cut) => {
-    setCuts((current) => current.map((value, i) =>
-      i === index ? (selected ? original : null) : value));
+  async function cancelAnalysis() {
+    if (!pendingId) return;
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    setSubmitting(true);
+    try {
+      const { data } = await api.delete<Analysis>(`${url}/${pendingId}`, {
+        params: { owner, share }, signal: controller.signal,
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      if (controller.signal.aborted) return;
+      if (data.status === "cancelled") {
+        setPendingId(undefined);
+        setError("");
+      } else {
+        setError("Analysis has already finished");
+      }
+    } catch {
+      if (!controller.signal.aborted) setError("Could not cancel the analysis");
+    } finally {
+      if (!controller.signal.aborted) setSubmitting(false);
+    }
+  }
+
+  const selectCut = useCallback((index: number, selected: boolean) => {
+    setIntervals((current) => current.map((interval, i) =>
+      i === index ? [interval[0], interval[1], selected] : interval));
   }, []);
-  const updateCut = useCallback((index: number, cut: Cut) => {
-    setCuts((current) => current.map((value, i) => i === index ? cut : value));
+  const updateCut = useCallback((index: number, [start, end]: Cut) => {
+    setIntervals((current) => current.map((interval, i) =>
+      i === index ? [start, end, interval[2]] : interval));
   }, []);
+
+  function goToPage(index: number) {
+    setPage(index);
+    if (list.current) list.current.scrollTop = 0;
+  }
   const listen = useCallback((cut: Cut) => {
     const audio = player.current;
     if (!audio) return;
@@ -192,25 +250,29 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
 
   if (!image || !isVideo(image)) return null;
 
-  const selected = cuts.filter((cut): cut is Cut => cut !== null);
+  const selected = intervals.filter(([, , checked]) => checked)
+    .map(([start, end]): Cut => [start, end]);
+  const pageCount = Math.ceil(intervals.length / PAGE_SIZE);
+  const pageStart = page * PAGE_SIZE;
+  const pageEnd = Math.min(pageStart + PAGE_SIZE, intervals.length);
   const optionsChanged = !!analysis && JSON.stringify(analysis.options) !== JSON.stringify({
     profile, background_music: backgroundMusic, threshold_db: threshold,
     minimum_ms: minimum, margin_ms: margin,
   });
   const removed = selected.reduce((sum, [start, end]) => sum + end - start, 0);
-  const invalid = selected.some(([start, end], index) =>
+  const invalid = intervals.some(([start, end], index) =>
     !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
-    start < (selected[index - 1]?.[1] ?? 0) || end <= start ||
+    start < (intervals[index - 1]?.[1] ?? 0) || end <= start ||
     end > (analysis?.result?.durationMs ?? 0)) || removed >= (analysis?.result?.durationMs ?? Infinity);
   const largeCut = removed * 5 > (analysis?.result?.durationMs ?? 0) * 4;
   return (
     <ToolbarButton
       icon={Scissors} label="Remove silence" open={open} setOpen={setOpen}
-      disabled={disabled} saveDisabled={invalid || !selected.length || (largeCut && !confirmed) || optionsChanged}
+      disabled={disabled} saveDisabled={submitting || !!pendingId || invalid || !selected.length || (largeCut && !confirmed) || optionsChanged}
       matchTool={(tool: ProjectToolResponse) => tool.procedure === "remove_silence"
         && (tool.params as { imgId?: string }).imgId === imgId}
       tool={{ procedure: "remove_silence", params: {
-        imgId, analysisId: analysis?.id, cuts: selected, confirmLargeCut: confirmed,
+        imgId, analysisId: analysis?.id, cuts: selected, intervals, confirmLargeCut: confirmed,
         options: analysis?.options,
       } }}
     >
@@ -250,11 +312,13 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
         </label>
         <Button type="button" disabled={submitting || !!pendingId} onClick={analyze}>Analyze</Button>
         {(submitting || pendingId) && <p role="status">Analyzing audio…</p>}
+        {pendingId && <Button type="button" variant="outline" disabled={submitting}
+          onClick={cancelAnalysis}>Cancel analysis</Button>}
         {error && <p role="alert">{error}</p>}
         {optionsChanged && <p role="alert">Settings changed. Analyze again before saving this review.</p>}
         {analysis?.result && (
           <>
-            <p>{removed / 1000} s selected for removal</p>
+            <p aria-live="polite" data-testid="silence-savings">{removed / 1000} s selected for removal</p>
             {invalid && <p role="alert">Check the order, limits and duration of the selected cuts.</p>}
             <audio ref={player} preload="none" src={analysis.result.reviewAudio
               ? "data:audio/mpeg;base64," + analysis.result.reviewAudio : image.url}
@@ -263,14 +327,29 @@ export default function SilenceTool({ disabled }: { disabled: boolean }) {
               }} />
             {analysis.result.reason === "mostly_silent" && <p>Most of the video is silent.</p>}
             {analysis.result.reason === "no_pauses" && <p>No pauses matched this profile.</p>}
-            <div className="max-h-56 overflow-y-auto">
-              {analysis.result.cuts.map((original, index) => {
-                const cut = cuts[index] ?? original;
-                return <CutRow key={index} index={index} original={original} cut={cut}
-                  selected={cuts[index] != null} onSelect={selectCut}
-                  onUpdate={updateCut} onListen={listen} />;
+            <div ref={list} className="max-h-56 overflow-y-auto">
+              {intervals.slice(pageStart, pageEnd).map((interval, offset) => {
+                const index = pageStart + offset;
+                return <CutRow key={index} index={index} interval={interval}
+                  onSelect={selectCut} onUpdate={updateCut} onListen={listen} />;
               })}
             </div>
+            {intervals.length > PAGE_SIZE && (
+              <nav aria-label="Pause pages" className="flex items-center justify-between gap-2">
+                <Button type="button" variant="outline" disabled={page === 0}
+                  onClick={() => goToPage(page - 1)}>Previous pauses</Button>
+                <select aria-label="Pause page" value={page}
+                  onChange={(event) => goToPage(Number(event.target.value))}>
+                  {Array.from({ length: pageCount }, (_, index) => (
+                    <option key={index} value={index}>
+                      {index * PAGE_SIZE + 1}–{Math.min((index + 1) * PAGE_SIZE, intervals.length)} of {intervals.length}
+                    </option>
+                  ))}
+                </select>
+                <Button type="button" variant="outline" disabled={pageEnd === intervals.length}
+                  onClick={() => goToPage(page + 1)}>Next pauses</Button>
+              </nav>
+            )}
             {largeCut && <label>
               <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
               {" "}Confirm removal of more than 80%

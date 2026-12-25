@@ -32,6 +32,7 @@ export default function AnonymizationReview({
   const [url, setUrl] = useState("");
   const [failed, setFailed] = useState(false);
   const [watched, setWatched] = useState(false);
+  const [watchedPercent, setWatchedPercent] = useState(0);
   const [confirmed, setConfirmed] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [origin, setOrigin] = useState<Point>();
@@ -81,6 +82,20 @@ export default function AnonymizationReview({
     }
     setOrigin(undefined);
   }
+  function updatePlayback(v: HTMLVideoElement) {
+    if (!Number.isFinite(v.duration) || v.duration <= 0) return;
+    const played = v.played;
+    const complete = played.length === 1 && played.start(0) < 0.05
+      && played.end(0) >= v.duration - 0.05;
+    let seconds = 0;
+    for (let index = 0; index < played.length; index += 1) {
+      seconds += played.end(index) - played.start(index);
+    }
+    setWatchedPercent(complete ? 100 : Math.min(99, Math.floor(100 * seconds / v.duration)));
+    setWatched(complete);
+    if (!complete) setConfirmed(false);
+  }
+
   return (
     <div className="space-y-2 py-2 [&_button]:underline [&_button:disabled]:opacity-50">
       <p>
@@ -95,11 +110,8 @@ export default function AnonymizationReview({
           playsInline
           src={url}
           onError={() => setFailed(true)}
-          onTimeUpdate={({ currentTarget: v }) => {
-            const played = v.played;
-            if (played.length === 1 && played.start(0) < 0.05 && played.end(0) >= v.duration - 0.05)
-              setWatched(true);
-          }}
+          onTimeUpdate={({ currentTarget }) => updatePlayback(currentTarget)}
+          onEnded={({ currentTarget }) => updatePlayback(currentTarget)}
         />
         {drawing && (
           <div
@@ -180,6 +192,7 @@ export default function AnonymizationReview({
         </button>
       ) : (
         <>
+          <p>Draft playback: {watchedPercent}% reviewed</p>
           <label className="flex items-center gap-2">
             <input
               type="checkbox"

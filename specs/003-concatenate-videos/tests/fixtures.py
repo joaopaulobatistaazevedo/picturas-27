@@ -10,5 +10,8 @@ def clip(folder, name, color="red", size="160x90", fps=24, sound=True, codec="li
     if sound:
         args += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}",
                  "-c:a", "libopus" if name.endswith(".webm") else "aac"]
-    subprocess.run(args + ["-c:v", codec, "-threads", "1", str(output)], check=True)
+    args += ["-c:v", codec, "-threads", "1"]
+    if codec == "libx265":
+        args += ["-x265-params", "log-level=error"]
+    subprocess.run(args + [str(output)], check=True)
     return output
