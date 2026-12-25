@@ -133,3 +133,5 @@ O editor usa a junção no pipeline do projeto e sabe o custo antes da confirma�
 
 Implementation evidence for the existing criteria is tracked in [tasks.md](tasks.md)
 and [DA-20](../../docs/fase-3/decisoes.md).
+
+A [demonstração de DA-25](../../docs/fase-3/demo.md#defesa-da-concatenação) torna verificáveis a normalização, a ordem, a integração com remoção de silêncios e o isolamento de falhas nas saídas independentes.

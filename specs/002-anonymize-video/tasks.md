@@ -269,3 +269,55 @@ Cada tarefa segue `- [ ] Tnnn [P?] [USn?] descrição com caminho`. `[P]` só in
   desempenho/cobertura em cenas de rua, licença/proveniência para
   distribuição e revisão humana independente continuam limitações/gates
   explícitos, não critérios considerados concluídos por esta implementação.
+
+## Revalidação de 2026-12-25
+
+- `assisted_e2e.py --browser` passou em Free e Premium. O ensaio usa uma
+  entrada sintética sem deteções e cobre correção manual, aprovação, ZIP,
+  extração e cancelamento. Os testes Compose
+  `anonymization-preview.integration.js`, `anonymization-export.integration.js`
+  e `anonymization-quota.integration.js` passaram. Regressão geral:
+  168 testes Python e 37 testes Node passaram.
+- Os dois hashes no container corresponderam aos do README dos modelos.
+  Uma corrida de `benchmark_anonymization.py --assisted --repetitions 1`
+  no controlo sintético de 600 fotogramas a 720p30 demorou 51,846 s,
+  com zero máscaras. As sequências anotadas e o lote com deteções reais
+  não foram repetidos nesta revisão. Mantêm-se os limites de cobertura,
+  licenciamento e revisão humana registados no relatório.
+
+## Melhorias e demonstração de 2026-12-25
+
+- DA-26. O leitor mostra a percentagem do rascunho efetivamente
+  reproduzida. `assisted_e2e.py --browser` passou nos perfis Free e Premium
+  com correção, salto para o fim ainda sem poder confirmar, reprodução a
+  partir do início até 100% e publicação aprovada.
+- DA-25. O guião `python3 scripts/demo-phase3.py` mediu 2,21–2,22 s até
+  ao rascunho privado no controlo sintético curto. A correção manual
+  aprovada e a extração foram verificadas. O teste opcional de deteções
+  positivas aceita dois vídeos de referência locais. Sem os vídeos anotados,
+  esta ronda não repetiu o critério de cobertura nem altera a meta
+  automática de 98% e as restrições de distribuição de pesos.
+
+## Revalidação com alvos reais, ordenação e aviso
+
+- DA-28. `projects/tests/anonymization-export.integration.js` passou sem
+  aviso aos 59 s e com aviso após o limiar, sem nova mensagem de progresso.
+  Uma mensagem posterior não duplicou o aviso.
+- `TEST_PROFILE=premium python3 specs/002-anonymize-video/tests/assisted_e2e.py --pipeline`
+  passou trim → speed → anonimização assistida → extração. O MP4 aprovado
+  tinha 0,958333 s de vídeo H.264 e 0,971995 s de áudio AAC (diferença de
+  13,662 ms). O resultado dos efeitos anteriores publicado no caso sem
+  alvos continuou visível enquanto a revisão seguinte era privada.
+  A extração validou a máscara em ambos os PNG.
+- `assisted_batch.py` usou FaceOcc1 e AGH SRC1 e confirmou 25 ocorrências
+  mascaradas por classe nos dois excertos de 1 s. O guião repetiu o fluxo,
+  apresentou cerca de 4,93 s até aos dois rascunhos privados e verificou a
+  restituição da quota. Os vídeos de referência ficaram fora do Git e do HTML.
+- `benchmark_anonymization.py --assisted --coverage-only faces|plates`
+  repetiu a cobertura anotada em Compose: 742/892 (83,18%) em FaceOcc1
+  e 513/513 (100%) em AGH SRC1. Ver metodologia, hashes e contagem de
+  deteções sem correspondência em [research.md](research.md).
+- A demonstração final `--scenario review`, com os dois vídeos locais,
+  passou cinco cenários e carregou quatro leitores no Chromium. Os
+  rascunhos reais ficaram prontos em 4,94 s no ensaio dos excertos de 1 s,
+  incluindo HTTP, fila, processamento e polling.

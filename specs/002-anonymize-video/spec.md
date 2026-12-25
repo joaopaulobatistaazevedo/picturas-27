@@ -156,3 +156,5 @@ humana. Mantém-se o aviso aos 60 s. O início calibrado para ambos os modelos
 é 0,65. A aplicação avisa que a deteção automática pode falhar.
 
 A revisão admite até 100 retângulos temporizados por vídeo. Uma ou mais correções usam a mesma operação de anonimização reservada. Sem máscaras nem outros efeitos, não é gerado um novo resultado.
+
+O leitor mostra a percentagem do rascunho efetivamente reproduzida. Saltar para o fim não habilita a confirmação de revisão integral. Uma nova revisão requer nova reprodução (DA-26).

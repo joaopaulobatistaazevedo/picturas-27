@@ -160,3 +160,28 @@ pesos aprovados. A [concatenação](../../specs/003-concatenate-videos/tasks.md)
 já tem editor, processamento e testes Compose. Consultar o
 [relatório UC-F3-03](relatorio-uc-f3-03.md). A revisão do estudante continua
 pendente antes da entrega.
+
+### 2026-12-25 — Revisão, demonstração e próximos passos
+
+- **Silêncios.** O editor conserva a revisão ao falhar ou cancelar uma nova
+  análise. As alterações e desmarcações são restauradas após recarregar.
+  O ensaio com 2000 pausas registou máximo de 30,4 ms. A avaliação sintética
+  de fala com música deu 99,00% de precisão e 97,06% de cobertura.
+  Ver [tarefas e comandos](../../specs/001-remove-silence/tasks.md).
+- **Anonimização.** A modalidade assistida está integrada. A repetição com
+  amostras anotadas verificou 83,18% de cobertura facial em FaceOcc1 e 100%
+  de cobertura de matrículas em AGH SRC1. O aviso de atraso também é
+  registado na consulta de estado. A meta automática de 98% e a cobertura
+  em cenas de rua continuam por demonstrar. Ver [tarefas e comandos](../../specs/002-anonymize-video/tasks.md).
+- **Composição.** Mantém-se na solução. Os ensaios incluem seis codecs,
+  20 clips, cortes de silêncio antes da junção e preservação de resultados
+  após falha parcial. Ver [tarefas e comandos](../../specs/003-concatenate-videos/tasks.md).
+- O [guião da demonstração](demo.md) gera HTML com tempos e vídeos sintéticos.
+  A demonstração focada nas duas primeiras funcionalidades passou cinco
+  cenários no Compose e no Chromium. Passaram 168 testes Python e 37 testes
+  Node na última regressão registada.
+- O [checklist de fecho](../../AGENTS.md#phase-3-work-remaining) reúne as
+  tarefas restantes, incluindo configuração de credenciais, validação em
+  checkout limpo, validação do estudante e os três ficheiros da entrega.
+  O reenquadramento com keyframes fica como opção para uma avaliação
+  posterior. O trabalho atual não depende dessa troca.

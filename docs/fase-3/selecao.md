@@ -54,8 +54,9 @@ entrega no mesmo projeto, incluindo quando existe uma quota diária.
 
 ### Utilização conjunta
 
-Uma equipa pode retirar esperas por tomada, juntar os clips, ocultar as
-matrículas na composição e só depois extrair imagens. Para quem mantém o
+Uma equipa pode retirar esperas por tomada e juntar os clips. Para ocultar
+matrículas no vídeo composto, importa a composição como entrada noutro
+projeto, revê a anonimização e só depois extrai imagens. Para quem mantém o
 serviço, separar a análise da exportação e identificar a falha por resultado
 permite explicar os débitos e preservar os restantes trabalhos do lote.
 
@@ -83,3 +84,13 @@ matrículas, que ficaram fora do MVP do PL2-G5 (§4.4).
 Os resultados dos MVPs são os publicados pelas equipas. Os testes indicados
 para a integração ficam por executar.
 
+
+## Evidência para a defesa
+
+A concatenação muda a unidade de trabalho do processamento. Uma saída
+depende de várias fontes ordenadas, com normalização de vídeo e áudio,
+efeitos por fonte antes da junção e efeitos terminais depois dela.
+A demonstração cobre seis codecs, 20 entradas e uma falha parcial que
+preserva a composição já publicada e permite publicar a saída independente.
+Os resultados e limites constam da lista de tarefas de UC-F3-03.
+A combinação com anonimização assistida requer execuções distintas.

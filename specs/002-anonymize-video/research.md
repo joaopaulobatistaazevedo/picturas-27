@@ -343,3 +343,34 @@ classes e foi cancelado, sem publicação e com quota devolvida. Os testes de
 integração de `projects` verificam também que outra conta não consegue ler
 ou aprovar o draft. A revisão é obrigatória mesmo com zero deteções, mas
 não prova que o editor prestou atenção ao vídeo.
+
+## Repetição com as fontes anotadas oficiais
+
+Foram recuperados [FaceOcc1](https://rvlab.snu.ac.kr/research/tracker_benchmark)
+e [AGH SRC1 e anotações oficiais](https://qoe.agh.edu.pl/parking-database/)
+para análise local. Os dados ficaram fora do Git e da demonstração publicada.
+Os JPEG de FaceOcc1 foram codificados em H.264 a 25 fps e as anotações XYWH
+convertidas para XYXY. O AVI da AGH foi transcodificado para H.264, mantendo
+513 fotogramas a 25 fps. Cada anotação de matrícula usa os extremos dos
+quatro cantos fornecidos. Aplicaram-se os hashes de pesos de DA-22 e a
+correspondência um a um com IoU ≥ 0,5.
+
+| Fonte | Anotações | Correspondências | Deteções sem correspondência | Cobertura |
+| --- | ---: | ---: | ---: | ---: |
+| FaceOcc1 | 892 | 742 | 150 | 83,18% |
+| AGH SRC1 | 513 | 513 | 5 | 100,00% |
+
+As anotações são por classe e alvo principal. Uma deteção sem
+correspondência pode incidir sobre um elemento não anotado. Os tempos foram
+29,716 s e 27,076 s, respetivamente, em `--coverage-only --repetitions 1`.
+Estas corridas de cobertura não fazem parte das cinco medições de BLUR-008.
+
+| Ficheiro derivado | SHA-256 |
+| --- | --- |
+| FaceOcc1 MP4 | `397481584d771cbb215bbbc2f5118b99e2a8ea525fafa1ae5799d75430d41593` |
+| AGH SRC1 MP4 | `49515a0a8a10c3ea582fbd6ca3975acdfb4ba246a67c6fa3b9538049a0a213a9` |
+
+A repetição usa recodificações com hashes próprios e conserva a medição de
+DA-22 como evidência anterior. Ambos os resultados ultrapassam os 80% da
+modalidade assistida nos conjuntos definidos. As cenas de rua e o objetivo
+automático de 98% continuam por demonstrar.

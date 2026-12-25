@@ -111,3 +111,7 @@ normalizes the streams, pads silence and joins them before H.264/AAC encoding.
 Round cumulative frame boundaries to avoid drift across many short clips.
 The legacy process download stays a ZIP. A request with `X-Run-Id` returns JSON
 status through the same URL. See [the decision log](../../docs/fase-3/decisoes.md).
+
+DA-25 demonstra a normalização de seis codecs, 20 entradas, cortes de
+silêncio por fonte e publicação independente após falha. Reutiliza os
+ensaios HTTPS e os tempos de fila e worker já devolvidos pelo serviço.

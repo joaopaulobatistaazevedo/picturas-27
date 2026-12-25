@@ -113,3 +113,19 @@ confirmados, assim como `docker compose config --quiet` e `git diff --check`.
 Os pesos continuam fora do Git e da imagem. Distribuição externa continua
 dependente de revisão de licença/proveniência; o leitor não prova atenção do
 editor e a validação humana independente ainda é necessária.
+
+## Revalidação com alvos reais
+
+A repetição com as amostras anotadas verificou 742/892 ocorrências
+faciais em FaceOcc1 (83,18%) e 513/513 ocorrências de matrícula na AGH
+SRC1 (100%). Os resultados referem-se ao alvo principal em cada sequência
+de primeiro plano. Não extrapolam para cenas de rua. Os hashes, os tempos
+e as contagens sem correspondência estão documentados no
+[ensaio de cobertura](../../specs/002-anonymize-video/research.md#repetição-com-as-fontes-anotadas-oficiais).
+
+A DA-28 garante que a consulta de estado pode registar o aviso após
+60 segundos mesmo sem nova mensagem de progresso. Um ensaio HTTPS em
+Premium verificou a ordenação trim, speed, anonimização com revisão
+e extração, preservou a faixa AAC e confirmou a máscara nos dois
+fotogramas. O ensaio com clips reais de ambas as classes produziu dois
+rascunhos privados e verificou o cancelamento com restituição da quota.

@@ -169,3 +169,40 @@ Premium com dois clips recuperou a execução concluída pelo mesmo UUID mesmo
 depois de retirar a junção da lista de ferramentas. A falha parcial seguinte
 preservou o ZIP anterior e a saída independente. Os 31 testes de projects
 voltaram a passar. `git diff --check` e `docker compose config --quiet` passaram.
+
+## Revalidação de 2026-12-25
+
+- `selection_e2e.py` passou no Chromium. `concatenate_e2e.py` passou com
+  2 e 5 clips em Free e 2 e 20 em Premium, incluindo cancelamento, quota,
+  reenvio e preservação de resultados após falha parcial.
+- `formats_e2e.py` confirmou seis codecs e recusou MJPEG.
+  `mixed_e2e.py` confirmou pré-visualização isolada e extração de dois
+  fotogramas com resultado de imagem independente.
+  `composition-expiry.integration.js` passou no Compose.
+- Um ensaio HTTPS adicional validou remoção de silêncio na fonte antes da
+  concatenação. O ZIP continha uma saída com 3,258182 s de vídeo e
+  3,258 s de áudio. O planeador recusa combinar anonimização com
+  concatenação no mesmo pipeline, conforme a validação em
+  `projects/utils/concatenation.js`.
+- Na retoma do ambiente comum, vários serviços estavam parados. O HTTP
+  devolveu 500 no registo até reiniciar users depois de o MongoDB estar
+  disponível. Em Compose, users depende do arranque do MongoDB e o nodemon
+  mantém o container ativo quando o processo da aplicação falha. Os ensaios
+  passaram após recuperação manual. Este ensaio não demonstrou recuperação
+  automática do serviço de contas.
+
+## Demonstração de 2026-12-25
+
+- DA-25. `python3 scripts/demo-phase3.py` passou os sete cenários. O HTML
+  foi aberto no Chromium e os sete leitores carregaram os metadados. O
+  guião mostra o estado por saída, tempos e vídeos sintéticos.
+- `formats_e2e.py` normalizou seis codecs em três containers (fila 45,1 ms,
+  worker 570,7 ms) e recusou MJPEG. `concatenate_e2e.py` concatenou 20
+  clips Premium (fila 45,6 ms, worker 1784,8 ms, 0,0 ms de desvio
+  áudio/vídeo) e testou reenvio, cancelamento e falha parcial.
+- `silence_prefix_e2e.py` verificou dois cortes antes da junção, ordem pela
+  cor do segundo clip, custo de duas operações e um ZIP com 4,542 s de
+  vídeo para 8,000 s de entrada. O desvio áudio/vídeo medido foi 0,1 ms.
+- A falha de um clip preservou byte a byte a composição publicada,
+  libertou a sua reserva e publicou a nova saída independente.
+  Os tempos usam clips sintéticos curtos, sem prever desempenho em 4K.

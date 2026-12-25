@@ -63,3 +63,17 @@ restauração e invalidação das opções e otimização das linhas de interval
 Também ampliou os ensaios de quota, falhas de fila/worker, lotes mistos,
 concorrência e desempenho, e atualizou as instruções operacionais. O estudante
 deve rever a implementação e os resultados registados.
+
+## Revisão de cancelamento e revalidação
+
+A DA-27 mantém os intervalos revistos no editor durante uma nova análise
+e disponibiliza o cancelamento. O Chromium confirmou retenção da revisão
+após erro e cancelamento. A integração de projetos verificou autorização,
+retorno da quota, limpeza e um sucesso tardio sem reativação.
+
+A repetição de SIL-009 com três vozes sintéticas e 102 pausas por grupo deu
+100% de precisão e cobertura em fala limpa, e 99,00% de precisão e 97,06%
+de cobertura com acompanhamento. A correspondência exige tolerância de
+100 ms em cada extremo. As notas, comandos e resultados por grupo estão
+na [lista de tarefas](../../specs/001-remove-silence/tasks.md). Este ensaio
+não mede fala espontânea, misturas de locutores ou níveis de música variados.

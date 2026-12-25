@@ -226,6 +226,52 @@ possam ser revistas sem perder o histórico.
 - **Limites** O servidor valida identidade e declaração expressa. O leitor verifica os intervalos reproduzidos, sem poder comprovar atenção humana. As duas sequências conhecidas não validam novos ambientes. Manter a proteção existente contra junção na mesma execução até haver revisão da composição.
 - **Evidência** [Ensaios e limitações](../../specs/002-anonymize-video/research.md) e [execuções](../../specs/002-anonymize-video/tasks.md). A modalidade assistida local cobriu 731/892 rostos no FaceOcc1 (81,95%) e 513/513 matrículas no AGH SRC1 (100%). A repetição Compose registou 59,375 / 59,085 / 59,000 / 58,921 / 59,230 s (mediana 59,085 s), sem máscaras no controlo; host Intel Core i7-13650HX, 20 CPUs online, OpenCV 4.12.0 e ONNX Runtime 1.32.0. O Compose confirmou hashes, revisão no Chromium, correções, aprovação, publicação exata, extração, isolamento por conta e cancelamento/reembolso. A medição anterior de 58,478 s fica como evidência histórica. Estes resultados não demonstram generalização nem removem o gate de licença/proveniência e revisão humana independente.
 
+## DA-23 — Revisão paginada de silêncios e seleção persistida
+
+- **Data** 2026-12-25. REQ-F3-SIL-004, 005, 008 e 010.
+- **Contexto** O editor excedeu 100 ms numa corrida isolada com 2000 pausas. A gravação omitia as desmarcações, apesar de a API já aceitar os intervalos revistos e a seleção.
+- **Opções** Manter as 2000 linhas memoizadas conserva o scroll único, mas não limita o trabalho de renderização. A virtualização conserva scroll contínuo, com mais código de foco e navegação. Páginas de 50 linhas com acesso direto limitam a renderização e mantêm controlos nativos.
+- **Decisão** Paginar listas longas, guardar os intervalos com a seleção e validar pelo vídeo na gravação. Para dados antigos, recuperar os cortes guardados. O worker recebe os cortes selecionados no formato anterior.
+- **Evidência** Testar desmarcação e edição preservadas após recarregar, navegação até à pausa 2000 e 30 medições entre clique e pintura no Chromium.
+
+## DA-24 — Arranque de users após disponibilidade do MongoDB
+
+- **Data** 2026-12-25. REQ-F3-COM-004.
+- **Contexto** Na retoma do Compose, users ficou com o nodemon ativo após falha do processo, e o registo devolveu HTTP 500 até reinício manual.
+- **Opções** Envolver a ligação MongoDB numa nova rotina de retentativas ou usar o health check e a política de reinício que o Compose já tem. O segundo caminho preserva a execução local e delega o reinício ao runtime. Para evitar pedidos no intervalo entre arranque e prontidão, acrescenta-se um health check próprio.
+- **Decisão** Esperar pelo health check e usar `nodemon --exitcrash`, para o erro do processo ativar `restart: on-failure`. O endpoint de saúde devolve 204 apenas com ligação à base e o Compose pode aguardar por ele. Uma falha da base continua a indisponibilizar operações que dependem dela.
+- **Evidência** Validar configuração, estado dos serviços e registo de contas pelos ensaios HTTPS.
+
+## DA-25 — Demonstração reproduzível com métricas e resultados
+
+- **Data** 2026-12-25. REQ-F3-SIL-010/011, REQ-F3-BLUR-006/008 e REQ-F3-CONCAT-001–007.
+- **Opções** Preparar vídeo gravado, repetir comandos manualmente ou reutilizar os ensaios num único guião. A execução guiada preserva as asserções e mede o ambiente presente; um relatório prévio continua disponível quando o processamento não cabe no tempo da defesa.
+- **Decisão** Mostrar tempos observados, vídeos sintéticos e veredictos no terminal e num HTML local. Separar tempos do worker, fila, navegador e duração total do ensaio. Ensaios positivos de anonimização usam caminhos locais opcionais e mantêm os rascunhos privados.
+- **Evidência** Executar o guião completo, verificar os vídeos e documentar os dados de controlo. A demonstração de concatenação verifica heterogeneidade, limite Premium e isolamento de falha parcial.
+
+## DA-26 — Progresso de reprodução na revisão assistida
+
+- **Data** 2026-12-25. REQ-F3-BLUR-010.
+- **Opções** Manter apenas a confirmação desativada, mostrar a posição atual do leitor ou apresentar a percentagem realmente reproduzida. Usar a posição atual daria a impressão de revisão completa após um salto para o fim.
+- **Decisão** Mostrar a cobertura dos intervalos reproduzidos, atualizada também no fim do vídeo. Manter a confirmação dependente de um intervalo contínuo que cubra o vídeo, incluindo a tolerância anterior. Uma nova revisão volta a exigir reprodução.
+- **Evidência** O teste Chromium começa junto ao fim de um rascunho corrigido, confirma o bloqueio, volta ao início e só aprova depois de o indicador chegar a 100%.
+
+## DA-27 — Preservar a revisão durante análise de silêncios
+
+- **Data** 2026-12-25. REQ-F3-SIL-005, 007 e 008.
+- **Contexto** O editor apagava da interface a revisão anterior ao pedir uma análise, ainda que o novo pedido falhasse. A API já permitia cancelar um pedido pendente e libertar a reserva.
+- **Opções** Recarregar a revisão depois de uma falha envolve um pedido extra. Manter a revisão mostrada em paralelo com o pedido pendente permite recuperá-la sem rede e evita aceitar um resultado de outro vídeo após navegação.
+- **Decisão** Separar o pedido pendente da revisão e disponibilizar cancelamento no editor. Substituir as pausas só quando uma nova análise termina com sucesso. Uma falha transitória de consulta pode ser repetida. Um erro definitivo termina a consulta e mantém a revisão.
+- **Evidência** Chromium com falha e cancelamento simulados. A integração de projetos testa autorização, libertação de quota, limpeza e resposta tardia sobre MongoDB.
+
+## DA-28 — Mostrar atraso da anonimização mesmo sem mensagens de progresso
+
+- **Data** 2026-12-25. REQ-F3-BLUR-005 e REQ-F3-COM-004.
+- **Contexto** Se o worker deixasse de emitir progresso após começar a deteção, o aviso de 60 segundos só aparecia quando chegasse outra mensagem.
+- **Opções** Criar um temporizador dedicado ou aplicar a transição condicional na consulta de estado que o cliente já faz. O temporizador mantém trabalho adicional no servidor e precisa de sobreviver a reinícios.
+- **Decisão** Usar também a consulta autenticada para registar atomicamente o aviso de uma etapa ativa aos 60 segundos. Manter a via de progresso e a condição de aviso ainda não registado.
+- **Evidência** Teste de integração a 59 segundos sem aviso, após o limiar sem nova mensagem de progresso, e repetição sem alteração do instante do aviso.
+
 ## Modelo para decisões futuras
 
 ```markdown

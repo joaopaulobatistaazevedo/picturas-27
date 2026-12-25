@@ -37,6 +37,69 @@ Throughout the work, document changes, decisions, test results and known limitat
 as they arise. Record relevant AI prompts, tools and configuration, the tasks they
 supported, and what the student reviewed and verified.
 
+## Phase 3 work remaining
+
+The current release candidate includes silence removal, assisted face and
+plate anonymization, and ordered video composition. See the [resumption
+notes](docs/fase-3/retoma.md) and each feature's Spec Kit tasks for evidence.
+
+### Code and tests
+
+1. **Polish the two features before reconsidering composition.** For silence
+   removal, repeat the editor, saved-review, error, cancellation and mixed-batch
+   checks. Measure precision and recall with clean speech and speech over
+   music. The synthetic corpus passed at 100%/100% and 99.00%/97.06%,
+   respectively. Use additional recordings when available and describe their
+   scope. Keep the 100 ms editor limit and the 6 s analysis / 20 s processing
+   limits for the specified 60 s input. Measure editor, worker and queue times
+   separately.
+2. **Improve and measure anonymization.** Keep full private review, correction
+   and explicit approval. Treat 98% automatic coverage as a research goal.
+   DA-22's assisted minimum is 80% per class on the defined foreground
+   sequences. The latest run covered 742/892 faces (83.18%) and 513/513 plates
+   (100%). Evaluate detector or tracking changes with the same per-frame
+   annotations and report street scenes separately. Check both classes,
+   unmatched masks, missed targets, the no-target control and regressions.
+   Run five isolated CPU measurements for both classes on a 20 s 720p30 input,
+   exclude queue time and compare the median against the 120 s limit. Record
+   the model versions, hashes, input and hardware. Keep model weights outside
+   Git and confirm licence and provenance before redistribution. See the
+   [anonymization evidence](specs/002-anonymize-video/research.md).
+3. **Consider keyframed reframing after the first two features are validated.**
+   Keep ordered composition in the release candidate while exploring
+   PL3-G7/UC-VID-002. In an isolated branch, prototype a crop that changes
+   position and size between manually placed keyframes. Verify selecting two
+   keyframes in the editor, saving and reloading them, interpolating the crop
+   over time and exporting through the normal project pipeline. Define bounds,
+   preview/output parity and interaction with trim, speed and frame
+   extraction. Replace composition only after a deliberate choice backed by
+   comparable end-to-end coverage. Follow the Spec Kit workflow and update
+   feature selection, requirements, decisions, credits and demo if selected.
+4. **Finish release configuration.** Move hard-coded deployment credentials
+   into environment configuration and document required variables in
+   `.env.example`. Confirm that all JWT consumers share the configured key and
+   RabbitMQ consumers use the configured broker credentials. Check the
+   working tree and the Git history included in the archive for real secrets.
+   The local `.env` is ignored. Preserve deployment and health checks.
+
+### Validation, Git and delivery
+
+1. From a clean checkout, follow the README to configure and start Compose,
+   run unit, integration and browser tests and replay the
+   [demo](docs/fase-3/demo.md). The demo already exists. Run
+   `python3 scripts/demo-phase3.py --scenario review` for silence and
+   anonymization, or omit the option to include composition. Record test
+   results, known limits and the student's independent validation and AI use.
+2. Verify the official starting commit, review the final diff and close the
+   release in Git. Keep the selected three features and their decision and
+   test evidence traceable.
+3. Build and inspect all three deliverables from the final version:
+   `doc-integracao.pdf`, `src-doc-integracao.zip` (editable report source)
+   and `solucao-integracao.zip` (integrated repository with `.git`).
+   Exclude local configuration, model weights, downloaded test sets, the
+   Phase 1 reference checkout and generated artifacts. Confirm the solution
+   instructions and archive contents, then submit the three files.
+
 ## Decision log
 
 Record every Phase 3 decision that affects requirements, user-visible behaviour,

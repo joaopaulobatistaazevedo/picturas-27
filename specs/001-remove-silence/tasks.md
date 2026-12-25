@@ -190,3 +190,66 @@ Os resultados abaixo são históricos. A lista acima é a referência de estado.
   auth 1/1; build de produção do frontend passou. Permanece um aviso de
   depreciação Pillow no teste de legendas e os limites de SIL-009 documentados
   para o corpus sintético.
+
+## Revalidação de 2026-12-25
+
+- `PYTHONPATH=/tmp/picturas-review-deps:Tools python3 -m pytest -q -rs Tools/video/tests`
+  passou 168 testes, sem exclusões, com um aviso Pillow. As suites Node passaram
+  32 testes em projects e 5 em users. As integrações Compose
+  `silence-reconciliation.integration.js` e `silence-quota.integration.js` passaram.
+- `gateway_e2e.py` confirmou o ZIP do lote misto e desvio áudio/vídeo até
+  40 ms. `concurrency_e2e.py` confirmou cinco análises em paralelo.
+  `measure_worker.py` mediu medianas de 0,100 s para análise e 1,956 s
+  para processamento.
+- `editor_e2e.py` confirmou o fluxo de revisão e recuperação das opções no
+  Chromium. SIL-010 excedeu os 100 ms sob concorrência de outros ensaios
+  (168,3 ms). Três repetições isoladas deram máximos de 102,7, 87,3 e 85,7 ms.
+  A conformidade com o limite em todas as repetições continua por demonstrar.
+- Um ensaio HTTPS adicional combinou corte de silêncio no primeiro vídeo
+  com concatenação de dois clips, usando `X-Run-Id`. O ZIP continha uma saída
+  com 3,258182 s de vídeo e 3,258 s de áudio.
+
+## Melhorias e demonstração de 2026-12-25
+
+- DA-23. O editor guarda o estado de cada intervalo e recupera edições e
+  desmarcações. Validação de criação e alteração aplicada pelo ID do vídeo.
+  `gateway_e2e.py` confirmou HTTP 422 em POST e PUT para cortes inválidos e
+  exportou um lote misto com desvio áudio/vídeo de 21,9 ms.
+- `editor_e2e.py` confirmou a recuperação de uma pausa editada e desmarcada,
+  a navegação até à pausa 2000 e a atualização sobre todo o conjunto.
+  Três corridas finais de 30 interações mediram máximos de 30,0, 30,0 e
+  29,6 ms no Chromium (SIL-010, limite 100 ms). A medição começa no evento
+  do navegador e termina após a oportunidade de pintura da poupança.
+- DA-24. `docker compose stop users users_mongoDB` seguido de
+  `docker compose up -d --no-build --wait users` confirmou MongoDB saudável
+  antes do arranque de users e prontidão HTTPS antes do E2E seguinte, que
+  registou uma conta e completou a exportação sem reinício manual.
+- DA-25. `python3 scripts/demo-phase3.py` mostrou vídeo original e exportado,
+  45,2 ms de fila e 81,5 ms de worker na análise. Build do frontend,
+  168 testes do worker e 37 testes Node passaram. Mantêm-se os limites
+  documentados de avaliação da deteção de fala com música.
+
+## Cancelamento e revalidação com fala e música
+
+- DA-27. O editor manteve a última revisão quando uma nova execução falhou
+  e quando foi cancelada, com respostas controladas no Chromium. No Compose,
+  `projects/tests/silence-reconciliation.integration.js` confirmou que outra
+  conta não pode cancelar, a quota é devolvida, os temporários são removidos
+  e uma resposta de sucesso tardia não reativa a análise.
+- `docker compose exec -T video_tool python - accuracy < specs/001-remove-silence/tests/measure_worker.py`
+  passou SIL-009 no corpus sintético de três vozes por grupo. Fala limpa:
+  102/102 correspondências e 102 previsões (precisão e cobertura 100%).
+  Fala com música: 99/102 correspondências e 100 previsões (99,00% de
+  precisão e 97,06% de cobertura). A tolerância de 100 ms foi aplicada a
+  cada extremo antes das margens. Os valores medem apenas este corpus.
+- O guião `--scenario review` executa exportação mista, recuperação após
+  falha/cancelamento e 30 medições com 2000 pausas. O primeiro máximo
+  observado nesta ronda foi 30,7 ms.
+- `docker compose exec -T video_tool python - throughput < specs/001-remove-silence/tests/measure_worker.py`
+  repetiu SIL-011 com aquecimento e cinco medições. Medianas: 0,0945 s
+  de análise e 1,817 s de processamento, excluindo fila. Todas as saídas
+  tinham 39,967 s. Limites: 6 s e 20 s.
+- Demonstração final validada no Chromium: 30,4 ms de máximo no editor
+  e 21,9 ms de diferença áudio/vídeo no lote misto. Regressão final:
+  168 testes Python e 37 testes Node passaram. Mantém-se um aviso de
+  depreciação Pillow no teste existente de legendagem.

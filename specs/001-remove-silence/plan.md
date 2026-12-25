@@ -34,3 +34,14 @@ dos cortes enviados ao worker. Para US3, aplicar DA-05 e DA-06 às execuções
 com cortes, com liquidação autenticada por saída, manifesto e recuperação
 após falha. Preservar o percurso anterior sem cortes. Registar medições
 e limites da avaliação em `tasks.md` e no minirrelatório.
+
+DA-23 limita a renderização a 50 linhas, conserva a seleção no conjunto
+completo e reaproveita o formato de intervalos já validado pelo servidor.
+As gravações validam pelo vídeo alvo. O teste SIL-010 mede no relógio do
+Chromium, do clique até um ciclo de pintura após a atualização.
+O arranque de users usa a prontidão MongoDB e a política de reinício do
+Compose (DA-24). Consultar também o guião de demonstração de DA-25.
+
+Para DA-27, separar o ID do pedido pendente da revisão visível no editor.
+Reutilizar DELETE para cancelar e a compensação de quota existente. Verificar
+o estado no Chromium e testar respostas tardias no orquestrador.

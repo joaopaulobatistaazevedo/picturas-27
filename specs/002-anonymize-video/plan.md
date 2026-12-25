@@ -116,3 +116,12 @@ README.md                        # instruções ao utilizador/operador
 ## Complexity Tracking
 
 Sem violações constitucionais. A decomposição em detetor, tracking e máscaras é necessária para testar separadamente confiança, reinício por plano/clip e falhas seguras (DA-04).
+
+DA-26 mantém o bloqueio de aprovação e mostra a cobertura de reprodução
+calculada a partir dos intervalos do leitor. O teste Chromium cobre o salto
+para o fim e a reprodução integral antes de publicar. DA-25 reutiliza os
+ensaios assistidos para a demonstração com tempos observados.
+
+DA-28 mantém a informação de atraso persistida por saída e atualiza-a
+também na consulta autenticada durante a deteção. Validar o limiar em
+integração, incluindo ausência de novas mensagens do worker.

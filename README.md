@@ -488,6 +488,12 @@ carousel slide or close the preview.
 
 ---
 
+## Phase 3 demonstration
+
+Run the [Phase 3 demo](docs/fase-3/demo.md) to generate a local HTML report
+with timings, test outcomes and playable synthetic exports for silence removal,
+assisted anonymization and video composition.
+
 ## 💻 Development Workflow
 
 ### Rebuilding a single service

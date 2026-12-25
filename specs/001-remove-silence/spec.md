@@ -20,3 +20,8 @@ Aplicam-se integralmente as linhas REQ-F3-COM-001 a 005 e REQ-F3-SIL-001 a 012 d
 ## Entidades e clarificações
 
 Cada análise pertence a uma versão da entrada. A revisão guarda intervalos e seleção. A execução produz resultados por saída. As imagens ignoram esta operação. O limite de 95% usa a duração silenciosa antes de juntar lacunas ou aplicar margens. Os 80% usam apenas a seleção final. Exatamente 100 ms entre pausas mantém dois intervalos.
+
+Para listas longas, o editor permite saltar entre páginas de pausas. Alterar a página não muda a poupança nem perde edições ou desmarcações. Ao reabrir uma revisão gravada, as edições e a seleção são recuperadas (DA-23).
+
+Uma análise pendente pode ser cancelada no editor. O editor mantém a revisão
+anterior enquanto aguarda e se a análise falhar ou for cancelada (DA-27).
